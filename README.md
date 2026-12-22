@@ -1,25 +1,22 @@
-# PocketCode — Live HTML, CSS & JS Studio
+# CodingTanpaPC (PocketCode)
 
-Web IDE ringan dan *mobile-first* untuk menulis kode **HTML**, **CSS**, dan **JavaScript** lengkap dengan **Live Preview** dan **Console bawaan** langsung di browser—dirancang khusus agar tetap nyaman dipakai belajar atau membuat proyek web dari HP tanpa perlu laptop/PC.
+Studio kode berbasis web untuk belajar dan membuat proyek langsung dari HP tanpa perlu laptop atau PC. Menyediakan Explorer multi-file dan folder, editor dengan syntax highlighting untuk berbagai bahasa, Live Preview, serta Terminal interaktif di dalam browser.
 
 ## Fitur Utama
 
-- **Editor HTML, CSS & JS** dengan *syntax highlighting*, nomor baris, *auto-indent*, dan *auto-close* tanda kurung/kutip.
-- **Bar Pintasan Simbol Khusus HP** (`Tab`, `<>`, `/`, `=`, `""`, `{}`, `()`, `[]`, `;`, `:`, `=>`, `${}`) supaya tidak repot gonta-ganti papan ketik di layar sentuh.
-- **Live Server Preview Instan** dengan mode **Auto-Reload** otomatis saat mengetik maupun tombol **Run** manual.
-- **Tampilan Fleksibel** (*Kode*, *Split*, dan *Live*) + pilihan ukuran layar preview (*Full*, *HP 375px*, *Tablet 768px*) serta buka preview di tab baru.
-- **Console Bawaan** untuk melihat hasil `console.log()`, `console.warn()`, dan *error* JavaScript tanpa perlu DevTools desktop.
-- **Manajemen Multi-Proyek & Auto-Save** otomatis tersimpan di `localStorage` browser.
-- **Template Siap Pakai**: Starter Studio, Proyek Kosong, Kalkulator Mobile, Daftar Tugas (To-Do), dan Kartu Bio / Linktree.
-- **Ekspor & Backup**: Unduh 1 file `.html` lengkap, unduh terpisah (`index.html`, `style.css`, `script.js`), atau backup/import `.json`.
-- **Tema Gelap & Terang**, pengatur ukuran font, *word wrap*, dan tombol **Rapikan Kode**.
+- **Explorer Multi-File & Folder**: Buat, ganti nama, hapus, dan unggah file maupun folder bertingkat (`.html`, `.css`, `.js`, `.ts`, `.py`, `.json`, `.md`, `.sql`, `.svg`, `.txt`, dan lainnya).
+- **Editor Kode Mobile & Desktop**: Tab multi-file, breadcrumbs, nomor baris, syntax highlighting, auto-indent, auto-close tanda kurung/kutip, Cari & Ganti (`Ctrl+F`), Cari di seluruh proyek (`Ctrl+Shift+F`), Command Palette (`Ctrl+P`), dan bar pintasan simbol layar sentuh.
+- **Terminal Interaktif**: Mendukung perintah filesystem (`ls`, `cd`, `pwd`, `tree`, `mkdir`, `touch`, `cat`, `rm`, `mv`, `cp`, `echo >`, `grep`, `find`), menjalankan JavaScript (`node file.js` dengan `fs` virtual), validasi JSON (`json file.json`), serta menjalankan Python 3 (`python file.py` via Pyodide WebAssembly saat dibutuhkan).
+- **Live Preview Multi-File**: Otomatis menggabungkan file CSS dan JS lokal yang ditautkan di HTML, mendukung preview Markdown dan SVG, pilihan layar Full/HP/Tablet, Console bawaan dengan evaluasi JS, dan panel Masalah untuk mengecek error sintaks.
+- **Tema Gelap & Terang**: Mode gelap tinta dan terang kertas yang mudah diganti kapan saja.
+- **Auto-Save & Ekspor**: Tersimpan otomatis di `localStorage` browser, bisa unduh file aktif, 1 file HTML gabungan, atau cadangan proyek `.json`.
 
 ## Menjalankan Secara Lokal
 
-Karena memakai HTML, CSS, dan ES Modules murni tanpa proses build, cukup jalankan server statis sederhana:
+Karena menggunakan HTML, CSS, dan ES Modules murni tanpa proses build, jalankan server statis sederhana:
 
 ```bash
-python3 -m http.server 8080
+python -m http.server 8080
 ```
 
 Lalu buka `http://localhost:8080` di browser.
@@ -27,6 +24,5 @@ Lalu buka `http://localhost:8080` di browser.
 ## Deploy Gratis ke GitHub Pages
 
 1. Push repositori ini ke GitHub.
-2. Buka **Settings → Pages** di repositori GitHub.
-3. Pada **Source**, pilih **Deploy from a branch** → pilih branch `main` dan folder `/ (root)`, lalu klik **Save**.
-4. Dalam 1–2 menit, web editor langsung bisa diakses dari HP mana saja!
+2. Buka **Settings > Pages** di repositori GitHub.
+3. Pada **Source**, pilih **Deploy from a branch**, pilih branch `main` dan folder `/ (root)`, lalu klik **Save**.

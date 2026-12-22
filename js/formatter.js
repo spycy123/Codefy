@@ -22,7 +22,6 @@ function formatHTML(code) {
 
     formatted.push('  '.repeat(indent) + trimmed);
 
-    // Count net tag depth change on this line if not self-closing / inline closed
     const openMatch = trimmed.match(/^<([a-zA-Z][\w:-]*)(?:\s[^>]*)?>$/);
     if (openMatch) {
       const tag = openMatch[1].toLowerCase();
@@ -32,7 +31,7 @@ function formatHTML(code) {
     }
   }
 
-  return formatted.join('\n').trim();
+  return formatted.join('\n').trim() + '\n';
 }
 
 function formatBraced(code) {
@@ -54,7 +53,6 @@ function formatBraced(code) {
 
     formatted.push('  '.repeat(indent) + trimmed);
 
-    // Adjust indent for next line based on net braces outside strings
     const stripped = trimmed
       .replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '')
       .replace(/\/\/.*$/, '');
@@ -64,11 +62,25 @@ function formatBraced(code) {
     indent = Math.max(0, indent + delta);
   }
 
-  return formatted.join('\n').trim();
+  return formatted.join('\n').trim() + '\n';
+}
+
+function formatJSON(code) {
+  try {
+    return JSON.stringify(JSON.parse(code), null, 2) + '\n';
+  } catch (err) {
+    return code;
+  }
 }
 
 export function formatCode(code, lang) {
-  if (!code.trim()) return code;
+  if (!code || !code.trim()) return code;
   if (lang === 'html') return formatHTML(code);
-  return formatBraced(code);
+  if (lang === 'json') return formatJSON(code);
+  if (lang === 'css' || lang === 'js' || lang === 'ts') return formatBraced(code);
+  return code
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/g, ''))
+    .join('\n');
 }

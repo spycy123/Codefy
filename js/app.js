@@ -1,16 +1,32 @@
 import { TEMPLATES } from './templates.js';
-import { highlightCode } from './highlighter.js';
-import { formatCode } from './formatter.js';
+import { getLanguageInfo, getStarterContentForFile } from './languages.js';
+import {
+  normalizePath,
+  fileExists,
+  readFile,
+  writeFile,
+  createFolder,
+  deleteNode,
+  renameNode,
+  buildTree,
+  searchInProject,
+  getBaseName
+} from './vfs.js';
 import {
   loadProjects,
   saveProjects,
   getActiveProjectId,
   setActiveProjectId,
   createProjectFromTemplate,
-  generateId,
+  normalizeProject,
   loadSettings,
   saveSettings
 } from './storage.js';
+import { highlightCode } from './highlighter.js';
+import { formatCode } from './formatter.js';
+import { analyzeProject } from './diagnostics.js';
+import { buildPreviewDocument, buildBundledHtml, pickPreviewEntry } from './preview.js';
+import { TerminalController } from './terminal.js';
 
 // =========================================================
 // State
@@ -23,61 +39,145 @@ if (!projects.some((p) => p.id === activeProjectId)) {
 }
 
 let settings = loadSettings();
-let currentLang = 'html';
-let currentLayout = window.innerWidth <= 768 ? 'editor' : 'split';
+let sidebarPanel = 'explorer';
+let sidebarOpen = window.innerWidth >= 1024;
+let dockOpen = true;
+let activeDock = 'terminal';
+let previewOpen = window.innerWidth >= 1024;
+let mobileView = 'editor';
+
+let collapsedFolders = new Set();
+let consoleLogs = [];
+let unreadConsoleErrors = 0;
+let problems = [];
+let searchCaseSensitive = false;
+let findMatches = [];
+let findCursor = -1;
+
 let autoRunTimer = null;
 let saveTimer = null;
-let consoleLogs = [];
-let unreadErrors = 0;
+let diagTimer = null;
 let lastBlobUrl = null;
-let runCounter = 0;
+let modalReturnFocus = null;
+let inputModalSubmitHandler = null;
+let confirmModalOkHandler = null;
+let paletteSelectedIndex = 0;
+let currentPaletteItems = [];
 
 // =========================================================
 // DOM References
 // =========================================================
 const $ = (id) => document.getElementById(id);
 
-const workspace = $('workspace');
-const editorPane = $('editor-pane');
-const previewPane = $('preview-pane');
-const resizer = $('resizer');
+const appShell = $('app-shell');
+const sidebar = $('sidebar');
+const sidebarBackdrop = $('sidebar-backdrop');
+const btnToggleSidebar = $('btn-toggle-sidebar');
+const btnToggleTerminal = $('btn-toggle-terminal');
+const btnTogglePreview = $('btn-toggle-preview');
+const btnRunActive = $('btn-run-active');
+const btnRunLabel = $('btn-run-label');
+const btnThemeQuick = $('btn-theme-quick');
+const iconThemeSun = $('icon-theme-sun');
+const iconThemeMoon = $('icon-theme-moon');
 
 const projectNameLabel = $('project-name-label');
-const saveStatus = $('save-status');
+const explorerProjectName = $('explorer-project-name');
+const explorerFileCount = $('explorer-file-count');
+const fileTreeEl = $('file-tree');
+const projectListEl = $('project-list');
+const templateGridEl = $('template-grid');
+
+const openTabsEl = $('open-tabs');
+const breadcrumbPathEl = $('breadcrumb-path');
+const saveStatusEl = $('save-status');
+const editorEmptyEl = $('editor-empty');
 const codeContainer = $('code-container');
-const lineNumbers = $('line-numbers');
+const lineNumbersEl = $('line-numbers');
 const codeHighlight = $('code-highlight');
 const codeHighlightInner = $('code-highlight-inner');
 const codeInput = $('code-input');
 const symbolBar = $('symbol-bar');
 
+const findBar = $('find-bar');
+const findInput = $('find-input');
+const replaceInput = $('replace-input');
+const findCountEl = $('find-count');
+
+const projectSearchInput = $('project-search-input');
+const btnSearchCase = $('btn-search-case');
+const searchSummaryEl = $('search-summary');
+const searchResultsEl = $('search-results');
+
+const bottomPanel = $('bottom-panel');
+const panelResizer = $('panel-resizer');
+const terminalOutputEl = $('terminal-output');
+const terminalForm = $('terminal-form');
+const terminalPromptEl = $('terminal-prompt');
+const terminalInput = $('terminal-input');
+const terminalRunningIndicator = $('terminal-running-indicator');
+
+const consoleOutputEl = $('console-output');
+const consoleBadgeEl = $('console-badge');
+const consoleEvalForm = $('console-eval-form');
+const consoleEvalInput = $('console-eval-input');
+
+const problemsListEl = $('problems-list');
+const problemsBadgeEl = $('problems-badge');
+
+const previewPane = $('preview-pane');
+const previewResizer = $('preview-resizer');
 const previewIframe = $('preview-iframe');
 const iframeFrame = $('iframe-frame');
-const previewUrl = $('preview-url');
-
-const consolePanel = $('console-panel');
-const consoleOutput = $('console-output');
-const consoleBadge = $('console-badge');
-const consoleCount = $('console-count');
-
-const drawerOverlay = $('drawer-overlay');
-const projectsDrawer = $('projects-drawer');
-const projectListEl = $('project-list');
-const templateGridEl = $('template-grid');
-const toastEl = $('toast');
-
+const previewEntryLabel = $('preview-entry-label');
 const btnAutoRun = $('btn-autorun');
+
+const statusProblemsText = $('status-problems-text');
+const statusCursorEl = $('status-cursor');
+const statusLangEl = $('status-lang');
+
+const paletteModal = $('palette-modal');
+const paletteInput = $('palette-input');
+const paletteListEl = $('palette-list');
+
+const inputModal = $('input-modal');
+const inputModalTitle = $('input-modal-title');
+const inputModalLabel = $('input-modal-label');
+const inputModalField = $('input-modal-field');
+const inputModalHint = $('input-modal-hint');
+const inputModalError = $('input-modal-error');
+const inputModalSubmit = $('input-modal-submit');
+const inputModalForm = $('input-modal-form');
+
+const confirmModal = $('confirm-modal');
+const confirmModalTitle = $('confirm-modal-title');
+const confirmModalDesc = $('confirm-modal-desc');
+const confirmModalOk = $('confirm-modal-ok');
+
 const settingTheme = $('setting-theme');
 const fontSizeValue = $('font-size-value');
 const settingWrap = $('setting-wrap');
 const settingAutoClose = $('setting-autoclose');
 const settingSymbolBar = $('setting-symbolbar');
+const toastEl = $('toast');
 
 // =========================================================
 // Helpers
 // =========================================================
 function getActiveProject() {
   return projects.find((p) => p.id === activeProjectId) || projects[0];
+}
+
+function getActiveFile() {
+  return getActiveProject().activeFile || '';
+}
+
+function isMobileViewport() {
+  return window.innerWidth < 640;
+}
+
+function isTabletOrSmaller() {
+  return window.innerWidth < 1024;
 }
 
 function slugify(text) {
@@ -92,19 +192,19 @@ function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toastEl.classList.remove('show');
-  }, 2200);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
 }
 
 function formatTime(ts) {
-  const d = new Date(ts);
-  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return new Date(ts).toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
 }
 
 function formatDate(ts) {
-  const d = new Date(ts);
-  return d.toLocaleDateString('id-ID', {
+  return new Date(ts).toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',
@@ -112,547 +212,8 @@ function formatDate(ts) {
   });
 }
 
-// =========================================================
-// Settings Application
-// =========================================================
-function applySettings() {
-  document.documentElement.setAttribute('data-theme', settings.theme);
-  document.documentElement.style.setProperty('--code-size', `${settings.fontSize}px`);
-
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) {
-    metaTheme.setAttribute('content', settings.theme === 'dark' ? '#191814' : '#f4f0e7');
-  }
-
-  codeContainer.classList.toggle('word-wrap', settings.wordWrap);
-  symbolBar.classList.toggle('hidden', !settings.symbolBar);
-  btnAutoRun.classList.toggle('active', settings.autoRun);
-
-  settingTheme.value = settings.theme;
-  fontSizeValue.textContent = String(settings.fontSize);
-  settingWrap.checked = settings.wordWrap;
-  settingAutoClose.checked = settings.autoClose;
-  settingSymbolBar.checked = settings.symbolBar;
-}
-
-function updateSetting(key, value) {
-  settings[key] = value;
-  saveSettings(settings);
-  applySettings();
-}
-
-// =========================================================
-// Layout & View Management
-// =========================================================
-function setLayout(layout) {
-  currentLayout = layout;
-  workspace.setAttribute('data-layout', layout);
-  editorPane.style.flex = '';
-  previewPane.style.flex = '';
-
-  document.querySelectorAll('.view-btn').forEach((btn) => {
-    const isActive = btn.dataset.view === layout;
-    btn.classList.toggle('active', isActive);
-    btn.setAttribute('aria-selected', String(isActive));
-  });
-}
-
-// =========================================================
-// Editor Rendering & Sync
-// =========================================================
-function updateLineNumbers(code) {
-  const count = code.split('\n').length;
-  let nums = '';
-  for (let i = 1; i <= count; i++) {
-    nums += i + (i < count ? '\n' : '');
-  }
-  lineNumbers.textContent = nums;
-}
-
-function renderEditor() {
-  const project = getActiveProject();
-  const code = project[currentLang] || '';
-
-  projectNameLabel.textContent = project.name;
-  previewUrl.textContent = `localhost:5500/${slugify(project.name)}/index.html`;
-
-  if (codeInput.value !== code) {
-    codeInput.value = code;
-  }
-
-  codeHighlightInner.innerHTML = highlightCode(code, currentLang);
-  updateLineNumbers(code);
-  syncScroll();
-
-  document.querySelectorAll('.file-tab').forEach((tab) => {
-    const active = tab.dataset.lang === currentLang;
-    tab.classList.toggle('active', active);
-    tab.setAttribute('aria-selected', String(active));
-  });
-}
-
-function syncScroll() {
-  codeHighlight.scrollTop = codeInput.scrollTop;
-  codeHighlight.scrollLeft = codeInput.scrollLeft;
-  lineNumbers.scrollTop = codeInput.scrollTop;
-}
-
-function handleCodeChange() {
-  const project = getActiveProject();
-  const value = codeInput.value;
-  project[currentLang] = value;
-  project.updatedAt = Date.now();
-
-  codeHighlightInner.innerHTML = highlightCode(value, currentLang);
-  updateLineNumbers(value);
-  syncScroll();
-
-  saveStatus.textContent = 'MENYIMPAN...';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveProjects(projects);
-    saveStatus.textContent = 'TERSIMPAN';
-  }, 300);
-
-  if (settings.autoRun) {
-    clearTimeout(autoRunTimer);
-    autoRunTimer = setTimeout(() => {
-      runPreview({ clearConsole: true });
-    }, 420);
-  }
-}
-
-// =========================================================
-// Live Server Preview Builder
-// =========================================================
-function buildConsoleBridge(runId) {
-  return `<script>
-(function() {
-  const RUN_ID = ${runId};
-  function serialize(arg) {
-    if (arg === null) return 'null';
-    if (arg === undefined) return 'undefined';
-    if (arg instanceof Error) return arg.stack || arg.message;
-    if (typeof arg === 'object') {
-      try { return JSON.stringify(arg, null, 2); } catch (e) { return String(arg); }
-    }
-    return String(arg);
-  }
-  function emit(level, args) {
-    try {
-      window.parent.postMessage({
-        source: 'pocketcode-preview',
-        runId: RUN_ID,
-        level: level,
-        message: Array.prototype.slice.call(args).map(serialize).join(' '),
-        time: Date.now()
-      }, '*');
-    } catch (e) {}
-  }
-  ['log', 'info', 'warn', 'error'].forEach(function(fn) {
-    const orig = console[fn];
-    console[fn] = function() {
-      emit(fn, arguments);
-      if (orig) orig.apply(console, arguments);
-    };
-  });
-  window.addEventListener('error', function(e) {
-    emit('error', [e.message + (e.lineno ? ' (baris ' + e.lineno + ')' : '')]);
-  });
-  window.addEventListener('unhandledrejection', function(e) {
-    emit('error', ['Unhandled Promise Rejection: ' + serialize(e.reason)]);
-  });
-})();
-</script>`;
-}
-
-function escapeScriptClose(jsCode) {
-  return (jsCode || '').replace(/<\/script>/gi, '<\\/script>');
-}
-
-function buildDocument(project, { includeBridge = true, runId = 0 } = {}) {
-  const html = project.html || '';
-  const css = project.css || '';
-  const js = escapeScriptClose(project.js || '');
-  const bridge = includeBridge ? buildConsoleBridge(runId) : '';
-  const styleTag = `<style>\n${css}\n</style>`;
-  const scriptTag = js.trim() ? `<script>\n${js}\n<\/script>` : '';
-
-  const isFullHtml = /<!doctype|<html[\s>]/i.test(html);
-  if (isFullHtml) {
-    let doc = html;
-    if (/<\/head>/i.test(doc)) {
-      doc = doc.replace(/<\/head>/i, `${styleTag}\n${bridge}\n</head>`);
-    } else {
-      doc = `${styleTag}\n${bridge}\n${doc}`;
-    }
-    if (/<\/body>/i.test(doc)) {
-      doc = doc.replace(/<\/body>/i, `${scriptTag}\n</body>`);
-    } else {
-      doc += `\n${scriptTag}`;
-    }
-    return doc;
-  }
-
-  return `<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${project.name.replace(/</g, '&lt;')}</title>
-  ${styleTag}
-  ${bridge}
-</head>
-<body>
-${html}
-${scriptTag}
-</body>
-</html>`;
-}
-
-function runPreview({ clearConsole = true, switchToPreviewOnMobile = false } = {}) {
-  const project = getActiveProject();
-  runCounter += 1;
-
-  if (clearConsole) {
-    clearConsoleLogs();
-  }
-
-  const doc = buildDocument(project, { includeBridge: true, runId: runCounter });
-  previewIframe.srcdoc = doc;
-
-  if (switchToPreviewOnMobile && window.innerWidth <= 768 && currentLayout === 'editor') {
-    setLayout('preview');
-  }
-}
-
-// =========================================================
-// Virtual Console
-// =========================================================
-function renderConsole() {
-  consoleCount.textContent = `${consoleLogs.length} pesan`;
-
-  if (unreadErrors > 0 && consolePanel.classList.contains('collapsed')) {
-    consoleBadge.textContent = String(unreadErrors);
-    consoleBadge.classList.remove('hidden');
-  } else {
-    consoleBadge.classList.add('hidden');
-  }
-
-  if (consoleLogs.length === 0) {
-    consoleOutput.innerHTML =
-      '<div class="console-empty">Output console.log() dan error JS akan muncul di sini.</div>';
-    return;
-  }
-
-  consoleOutput.innerHTML = '';
-  for (const item of consoleLogs) {
-    const row = document.createElement('div');
-    row.className = `console-line ${item.level}`;
-
-    const time = document.createElement('span');
-    time.className = 'console-time';
-    time.textContent = formatTime(item.time);
-
-    const msg = document.createElement('span');
-    msg.textContent = item.message;
-
-    row.append(time, msg);
-    consoleOutput.appendChild(row);
-  }
-  consoleOutput.scrollTop = consoleOutput.scrollHeight;
-}
-
-function clearConsoleLogs() {
-  consoleLogs = [];
-  unreadErrors = 0;
-  renderConsole();
-}
-
-function toggleConsole(forceOpen) {
-  const shouldOpen =
-    typeof forceOpen === 'boolean' ? forceOpen : consolePanel.classList.contains('collapsed');
-  consolePanel.classList.toggle('collapsed', !shouldOpen);
-  if (shouldOpen) {
-    unreadErrors = 0;
-    renderConsole();
-  }
-}
-
-window.addEventListener('message', (event) => {
-  const data = event.data;
-  if (!data || data.source !== 'pocketcode-preview') return;
-  if (data.runId !== runCounter) return;
-
-  consoleLogs.push({
-    level: data.level || 'log',
-    message: data.message ?? '',
-    time: data.time || Date.now()
-  });
-
-  if (data.level === 'error' && consolePanel.classList.contains('collapsed')) {
-    unreadErrors += 1;
-  }
-
-  renderConsole();
-});
-
-// =========================================================
-// Smart Editor Key Handling & Mobile Symbol Insertion
-// =========================================================
-const AUTO_PAIRS = {
-  '(': ')',
-  '{': '}',
-  '[': ']',
-  '"': '"',
-  "'": "'",
-  '`': '`'
-};
-
-function insertAtCursor(text, cursorOffset = 0) {
-  const start = codeInput.selectionStart;
-  const end = codeInput.selectionEnd;
-  const current = codeInput.value;
-
-  const nextValue = current.slice(0, start) + text + current.slice(end);
-  codeInput.value = nextValue;
-
-  const newPos = start + text.length + cursorOffset;
-  codeInput.focus();
-  codeInput.setSelectionRange(newPos, newPos);
-  handleCodeChange();
-}
-
-codeInput.addEventListener('keydown', (e) => {
-  const start = codeInput.selectionStart;
-  const end = codeInput.selectionEnd;
-  const val = codeInput.value;
-
-  // Tab / Shift+Tab
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    if (e.shiftKey) {
-      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-      if (val.slice(lineStart, lineStart + 2) === '  ') {
-        codeInput.value = val.slice(0, lineStart) + val.slice(lineStart + 2);
-        const pos = Math.max(lineStart, start - 2);
-        codeInput.setSelectionRange(pos, pos);
-        handleCodeChange();
-      }
-    } else {
-      insertAtCursor('  ', 0);
-    }
-    return;
-  }
-
-  // Enter with Auto-Indent
-  if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
-    e.preventDefault();
-    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
-    const currentLine = val.slice(lineStart, start);
-    const baseIndent = (currentLine.match(/^[\t ]*/) || [''])[0];
-    const prevChar = val[start - 1];
-    const nextChar = val[end];
-
-    if ((prevChar === '{' && nextChar === '}') || (prevChar === '>' && nextChar === '<')) {
-      const insert = `\n${baseIndent}  \n${baseIndent}`;
-      insertAtCursor(insert, -(baseIndent.length + 1));
-    } else if (prevChar === '{' || prevChar === '(' || prevChar === '[') {
-      insertAtCursor(`\n${baseIndent}  `, 0);
-    } else {
-      insertAtCursor(`\n${baseIndent}`, 0);
-    }
-    return;
-  }
-
-  // Auto-Close Brackets & Quotes
-  if (settings.autoClose && AUTO_PAIRS[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const close = AUTO_PAIRS[e.key];
-    // Wrap selection if text is selected
-    if (start !== end) {
-      e.preventDefault();
-      const selected = val.slice(start, end);
-      codeInput.value = val.slice(0, start) + e.key + selected + close + val.slice(end);
-      codeInput.setSelectionRange(start + 1, end + 1);
-      handleCodeChange();
-      return;
-    }
-    // Skip over existing closing quote if typing same quote
-    if ((e.key === '"' || e.key === "'" || e.key === '`') && val[start] === e.key) {
-      e.preventDefault();
-      codeInput.setSelectionRange(start + 1, start + 1);
-      return;
-    }
-    e.preventDefault();
-    insertAtCursor(e.key + close, -1);
-    return;
-  }
-});
-
-// Symbol bar buttons (prevent focus loss on mobile keyboard)
-symbolBar.addEventListener('mousedown', (e) => {
-  if (e.target.closest('.sym-btn')) {
-    e.preventDefault();
-  }
-});
-
-symbolBar.addEventListener('click', (e) => {
-  const btn = e.target.closest('.sym-btn');
-  if (!btn) return;
-
-  if (btn.dataset.action === 'tab') {
-    insertAtCursor('  ', 0);
-    return;
-  }
-
-  const text = btn.dataset.insert || '';
-  const offset = Number(btn.dataset.cursor || 0);
-  insertAtCursor(text, offset);
-});
-
-codeInput.addEventListener('input', handleCodeChange);
-codeInput.addEventListener('scroll', syncScroll);
-
-// =========================================================
-// Projects Drawer & Templates
-// =========================================================
-function openDrawer() {
-  renderProjectList();
-  drawerOverlay.classList.remove('hidden');
-  projectsDrawer.classList.add('open');
-  projectsDrawer.setAttribute('aria-hidden', 'false');
-}
-
-function closeDrawer() {
-  drawerOverlay.classList.add('hidden');
-  projectsDrawer.classList.remove('open');
-  projectsDrawer.setAttribute('aria-hidden', 'true');
-}
-
-function switchProject(id) {
-  activeProjectId = id;
-  setActiveProjectId(id);
-  renderEditor();
-  runPreview({ clearConsole: true });
-  closeDrawer();
-  showToast(`Membuka "${getActiveProject().name}"`);
-}
-
-function createNewProject(template = TEMPLATES[1], customName) {
-  const proj = createProjectFromTemplate(template, customName);
-  projects.unshift(proj);
-  saveProjects(projects);
-  switchProject(proj.id);
-}
-
-function duplicateProject(id) {
-  const source = projects.find((p) => p.id === id);
-  if (!source) return;
-  const copy = {
-    ...source,
-    id: generateId(),
-    name: `${source.name} (Salinan)`,
-    updatedAt: Date.now()
-  };
-  projects.unshift(copy);
-  saveProjects(projects);
-  renderProjectList();
-  showToast('Proyek diduplikasi');
-}
-
-function deleteProject(id) {
-  if (projects.length <= 1) {
-    showToast('Minimal harus ada 1 proyek tersisa.');
-    return;
-  }
-  const target = projects.find((p) => p.id === id);
-  if (!target) return;
-  if (!confirm(`Hapus proyek "${target.name}"?`)) return;
-
-  projects = projects.filter((p) => p.id !== id);
-  saveProjects(projects);
-
-  if (activeProjectId === id) {
-    activeProjectId = projects[0].id;
-    setActiveProjectId(activeProjectId);
-    renderEditor();
-    runPreview({ clearConsole: true });
-  }
-  renderProjectList();
-  showToast('Proyek dihapus');
-}
-
-function renderProjectList() {
-  projectListEl.innerHTML = '';
-  for (const proj of projects) {
-    const item = document.createElement('div');
-    item.className = 'project-item' + (proj.id === activeProjectId ? ' active' : '');
-
-    const info = document.createElement('div');
-    info.className = 'project-item-info';
-
-    const name = document.createElement('div');
-    name.className = 'project-item-name';
-    name.textContent = proj.name;
-
-    const date = document.createElement('div');
-    date.className = 'project-item-date';
-    date.textContent = `Diubah ${formatDate(proj.updatedAt)}`;
-
-    info.append(name, date);
-    info.addEventListener('click', () => switchProject(proj.id));
-
-    const actions = document.createElement('div');
-    actions.className = 'project-item-actions';
-
-    const dupBtn = document.createElement('button');
-    dupBtn.className = 'proj-mini-btn';
-    dupBtn.title = 'Duplikasi';
-    dupBtn.innerHTML = '⧉';
-    dupBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      duplicateProject(proj.id);
-    });
-
-    const delBtn = document.createElement('button');
-    delBtn.className = 'proj-mini-btn danger';
-    delBtn.title = 'Hapus';
-    delBtn.innerHTML = '✕';
-    delBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      deleteProject(proj.id);
-    });
-
-    actions.append(dupBtn, delBtn);
-    item.append(info, actions);
-    projectListEl.appendChild(item);
-  }
-}
-
-function renderTemplates() {
-  templateGridEl.innerHTML = '';
-  for (const tpl of TEMPLATES) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'template-card';
-    card.innerHTML = `
-      <span class="template-badge">${tpl.badge}</span>
-      <strong>${tpl.name}</strong>
-      <p>${tpl.description}</p>
-    `;
-    card.addEventListener('click', () => {
-      closeModal('templates-modal');
-      createNewProject(tpl);
-    });
-    templateGridEl.appendChild(card);
-  }
-}
-
-// =========================================================
-// Export, Download & Import
-// =========================================================
-function triggerDownload(filename, content, mimeType = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type: mimeType });
+function triggerDownload(filename, content, mime = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -663,278 +224,1876 @@ function triggerDownload(filename, content, mimeType = 'text/plain;charset=utf-8
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadBundledHtml() {
-  const project = getActiveProject();
-  const doc = buildDocument(project, { includeBridge: false });
-  triggerDownload(`${slugify(project.name)}.html`, doc, 'text/html;charset=utf-8');
-  closeModal('export-modal');
-  showToast('File HTML lengkap diunduh');
-}
-
-function downloadSeparateFiles() {
-  const project = getActiveProject();
-  const linkedHtml = `<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${project.name}</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-${project.html}
-  <script src="script.js"><\/script>
-</body>
-</html>`;
-
-  triggerDownload('index.html', linkedHtml, 'text/html;charset=utf-8');
-  setTimeout(() => triggerDownload('style.css', project.css, 'text/css;charset=utf-8'), 150);
-  setTimeout(() => triggerDownload('script.js', project.js, 'application/javascript;charset=utf-8'), 300);
-  closeModal('export-modal');
-  showToast('3 file proyek diunduh');
-}
-
-function downloadProjectJson() {
-  const project = getActiveProject();
-  const payload = JSON.stringify(
-    { name: project.name, html: project.html, css: project.css, js: project.js },
-    null,
-    2
-  );
-  triggerDownload(`${slugify(project.name)}.pocketcode.json`, payload, 'application/json');
-  closeModal('export-modal');
-  showToast('Backup JSON diunduh');
-}
-
-function openPreviewInNewTab() {
-  const project = getActiveProject();
-  const doc = buildDocument(project, { includeBridge: false });
-  if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
-  const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
-  lastBlobUrl = URL.createObjectURL(blob);
-  window.open(lastBlobUrl, '_blank', 'noopener');
-}
-
 // =========================================================
-// Modals
+// Terminal Instance
 // =========================================================
-function openModal(id) {
-  $(id).classList.remove('hidden');
-}
-
-function closeModal(id) {
-  $(id).classList.add('hidden');
-}
-
-document.querySelectorAll('.modal-close').forEach((btn) => {
-  btn.addEventListener('click', () => closeModal(btn.dataset.close));
-});
-
-document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
-  backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) backdrop.classList.add('hidden');
-  });
-});
-
-// =========================================================
-// Split Resizer (Mouse & Touch)
-// =========================================================
-let isDragging = false;
-
-resizer.addEventListener('pointerdown', (e) => {
-  isDragging = true;
-  resizer.classList.add('dragging');
-  previewIframe.style.pointerEvents = 'none';
-  resizer.setPointerCapture(e.pointerId);
-});
-
-resizer.addEventListener('pointermove', (e) => {
-  if (!isDragging) return;
-  const rect = workspace.getBoundingClientRect();
-  const isVertical = window.innerWidth <= 768;
-
-  if (isVertical) {
-    const pct = Math.min(80, Math.max(20, ((e.clientY - rect.top) / rect.height) * 100));
-    editorPane.style.flex = `0 0 ${pct}%`;
-    previewPane.style.flex = `1 1 ${100 - pct}%`;
-  } else {
-    const pct = Math.min(80, Math.max(20, ((e.clientX - rect.left) / rect.width) * 100));
-    editorPane.style.flex = `0 0 ${pct}%`;
-    previewPane.style.flex = `1 1 ${100 - pct}%`;
-  }
-});
-
-resizer.addEventListener('pointerup', () => {
-  if (!isDragging) return;
-  isDragging = false;
-  resizer.classList.remove('dragging');
-  previewIframe.style.pointerEvents = '';
-});
-
-// =========================================================
-// Event Bindings
-// =========================================================
-document.querySelectorAll('.file-tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    currentLang = tab.dataset.lang;
-    renderEditor();
-    codeInput.focus();
-  });
-});
-
-document.querySelectorAll('.view-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    setLayout(btn.dataset.view);
-    if (btn.dataset.view !== 'editor') {
-      runPreview({ clearConsole: false });
+const terminal = new TerminalController({
+  getProject: () => getActiveProject(),
+  getActiveFile: () => getActiveFile(),
+  onOutput: () => renderTerminal(),
+  onStatusChange: (running) => {
+    terminalRunningIndicator.classList.toggle('hidden', !running);
+  },
+  onOpenFile: (path) => {
+    openFile(path);
+    if (isMobileViewport()) setMobileView('editor');
+  },
+  onFilesRemoved: (removedPaths) => {
+    const proj = getActiveProject();
+    proj.openTabs = proj.openTabs.filter((t) => !removedPaths.includes(t));
+    if (removedPaths.includes(proj.activeFile)) {
+      proj.activeFile = proj.openTabs[proj.openTabs.length - 1] || Object.keys(proj.files)[0] || '';
+      if (proj.activeFile && !proj.openTabs.includes(proj.activeFile)) {
+        proj.openTabs.push(proj.activeFile);
+      }
     }
-  });
-});
-
-document.querySelectorAll('.vp-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const vp = btn.dataset.vp;
-    iframeFrame.setAttribute('data-vp', vp);
-    document.querySelectorAll('.vp-btn').forEach((b) => b.classList.toggle('active', b === btn));
-  });
-});
-
-$('btn-projects').addEventListener('click', openDrawer);
-$('btn-close-drawer').addEventListener('click', closeDrawer);
-drawerOverlay.addEventListener('click', closeDrawer);
-
-$('btn-new-project').addEventListener('click', () => {
-  const name = prompt('Nama proyek baru:', `Proyek ${projects.length + 1}`);
-  if (name === null) return;
-  createNewProject(TEMPLATES[1], name.trim() || `Proyek ${projects.length + 1}`);
-});
-
-$('btn-rename-project').addEventListener('click', () => {
-  const project = getActiveProject();
-  const next = prompt('Ganti nama proyek:', project.name);
-  if (next && next.trim()) {
-    project.name = next.trim();
-    project.updatedAt = Date.now();
-    saveProjects(projects);
-    renderEditor();
-    showToast('Nama proyek diperbarui');
+  },
+  onFilesRenamed: (pairs) => {
+    const proj = getActiveProject();
+    pairs.forEach(({ from, to }) => {
+      proj.openTabs = proj.openTabs.map((t) => (t === from ? to : t));
+      if (proj.activeFile === from) proj.activeFile = to;
+    });
+  },
+  onVfsChanged: (specificPath) => {
+    persistNow();
+    renderFileTree();
+    renderOpenTabs();
+    if (!specificPath || specificPath === getActiveFile()) {
+      loadActiveFileIntoEditor();
+    }
+    scheduleDiagnostics();
+    if (settings.autoRun) scheduleAutoPreview();
+  },
+  onRunPreview: () => {
+    runLivePreview(true);
+    if (isMobileViewport()) {
+      setMobileView('preview');
+    } else if (!previewOpen) {
+      setPreviewOpen(true);
+    }
   }
 });
 
-$('btn-autorun').addEventListener('click', () => {
-  updateSetting('autoRun', !settings.autoRun);
-  showToast(settings.autoRun ? 'Auto-Reload Aktif' : 'Auto-Reload Nonaktif (Manual Run)');
-});
+// =========================================================
+// Settings & Theme
+// =========================================================
+function applySettings() {
+  document.documentElement.setAttribute('data-theme', settings.theme);
+  document.documentElement.style.setProperty('--code-size', `${settings.fontSize}px`);
 
-$('btn-run').addEventListener('click', () => {
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', settings.theme === 'dark' ? '#171613' : '#f5f1e8');
+  }
+
+  iconThemeSun.classList.toggle('hidden', settings.theme !== 'dark');
+  iconThemeMoon.classList.toggle('hidden', settings.theme === 'dark');
+
+  settingTheme.value = settings.theme;
+  fontSizeValue.textContent = settings.fontSize;
+  settingWrap.checked = settings.wordWrap;
+  settingAutoClose.checked = settings.autoClose;
+  settingSymbolBar.checked = settings.symbolBar;
+
+  codeContainer.classList.toggle('wrap-on', settings.wordWrap);
+  symbolBar.classList.toggle('hidden', !settings.symbolBar);
+
+  btnAutoRun.classList.toggle('active', settings.autoRun);
+  btnAutoRun.setAttribute('aria-pressed', String(settings.autoRun));
+}
+
+function updateSettings(partial) {
+  settings = { ...settings, ...partial };
+  saveSettings(settings);
+  applySettings();
+}
+
+// =========================================================
+// Responsive Layout & Shell Controls
+// =========================================================
+function syncLayoutUI() {
+  const mobile = isMobileViewport();
+  const tabletOrMobile = isTabletOrSmaller();
+
+  appShell.setAttribute('data-mobile-view', mobileView);
+
+  sidebar.classList.toggle('collapsed', !sidebarOpen);
+  btnToggleSidebar.setAttribute('aria-expanded', String(sidebarOpen));
+
+  const showBackdrop = tabletOrMobile && sidebarOpen;
+  sidebarBackdrop.classList.toggle('hidden', !showBackdrop);
+
+  bottomPanel.classList.toggle('collapsed', !dockOpen);
+  panelResizer.classList.toggle('hidden', !dockOpen);
+  btnToggleTerminal.setAttribute('aria-pressed', String(dockOpen));
+
+  previewPane.classList.toggle('collapsed', !previewOpen);
+  previewResizer.classList.toggle('hidden', !previewOpen);
+  btnTogglePreview.setAttribute('aria-pressed', String(previewOpen));
+
+  // Sync mobile bottom nav active states
+  document.querySelectorAll('.mobile-nav-btn').forEach((btn) => {
+    const view = btn.dataset.mobileView;
+    const isActive = view === 'files' ? (mobile && sidebarOpen) : (mobile && !sidebarOpen && mobileView === view);
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+}
+
+function setSidebarPanel(panel) {
+  sidebarPanel = panel;
+  document.querySelectorAll('.activity-btn[data-panel]').forEach((btn) => {
+    const active = btn.dataset.panel === panel && sidebarOpen;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('.sheet-tab[data-panel]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.panel === panel);
+  });
+
+  $('sidebar-explorer').classList.toggle('hidden', panel !== 'explorer');
+  $('sidebar-search').classList.toggle('hidden', panel !== 'search');
+  $('sidebar-projects').classList.toggle('hidden', panel !== 'projects');
+
+  if (panel === 'search') {
+    setTimeout(() => projectSearchInput.focus(), 40);
+  }
+}
+
+function setSidebarOpen(open) {
+  sidebarOpen = open;
+  syncLayoutUI();
+  setSidebarPanel(sidebarPanel);
+}
+
+function setDockTab(tab) {
+  activeDock = tab;
+  document.querySelectorAll('.panel-tab').forEach((btn) => {
+    const active = btn.dataset.dock === tab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  $('dock-terminal').classList.toggle('hidden', tab !== 'terminal');
+  $('dock-console').classList.toggle('hidden', tab !== 'console');
+  $('dock-problems').classList.toggle('hidden', tab !== 'problems');
+
+  if (tab === 'console') {
+    unreadConsoleErrors = 0;
+    updateConsoleBadge();
+  }
+  if (tab === 'terminal') {
+    setTimeout(() => terminalInput.focus(), 40);
+  }
+}
+
+function setDockOpen(open) {
+  dockOpen = open;
+  syncLayoutUI();
+}
+
+function setPreviewOpen(open) {
+  previewOpen = open;
+  syncLayoutUI();
+  if (open) runLivePreview(false);
+}
+
+function setMobileView(view) {
+  if (view === 'files') {
+    setSidebarOpen(!sidebarOpen);
+    return;
+  }
+  mobileView = view;
+  if (isMobileViewport() && sidebarOpen) {
+    sidebarOpen = false;
+  }
+  if (view === 'terminal') {
+    dockOpen = true;
+    setDockTab(activeDock);
+  } else if (view === 'preview') {
+    runLivePreview(false);
+  }
+  syncLayoutUI();
+}
+
+// =========================================================
+// Persistence
+// =========================================================
+function persistNow() {
   saveProjects(projects);
-  runPreview({ clearConsole: true, switchToPreviewOnMobile: true });
-  showToast('Live Server diperbarui');
-});
+  saveStatusEl.textContent = 'Tersimpan';
+}
 
-$('btn-reload-preview').addEventListener('click', () => {
-  runPreview({ clearConsole: true });
-  showToast('Preview di-refresh');
-});
+function scheduleSave() {
+  saveStatusEl.textContent = 'Menyimpan...';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    persistNow();
+  }, 350);
+}
 
-$('btn-open-tab').addEventListener('click', openPreviewInNewTab);
-$('btn-toggle-console').addEventListener('click', () => toggleConsole());
-$('btn-close-console').addEventListener('click', () => toggleConsole(false));
-$('btn-clear-console').addEventListener('click', clearConsoleLogs);
-
-$('btn-format').addEventListener('click', () => {
+// =========================================================
+// File Explorer Tree
+// =========================================================
+function renderFileTree() {
   const project = getActiveProject();
-  const formatted = formatCode(project[currentLang], currentLang);
-  codeInput.value = formatted;
-  handleCodeChange();
-  showToast('Kode dirapikan');
-});
+  const activeFile = getActiveFile();
+  const fileCount = Object.keys(project.files).length;
 
-$('btn-copy-code').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(codeInput.value);
-    showToast(`Kode ${currentLang.toUpperCase()} disalin`);
-  } catch (err) {
-    showToast('Gagal menyalin ke clipboard');
+  projectNameLabel.textContent = project.name;
+  explorerProjectName.textContent = project.name.toUpperCase();
+  explorerFileCount.textContent = `${fileCount} file`;
+
+  const tree = buildTree(project);
+  fileTreeEl.innerHTML = '';
+
+  if (tree.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'dock-empty';
+    empty.style.padding = '16px 12px';
+    empty.textContent = 'Folder proyek masih kosong. Klik tombol + di atas untuk membuat file baru.';
+    fileTreeEl.appendChild(empty);
+    return;
   }
-});
 
-$('btn-templates').addEventListener('click', () => {
-  renderTemplates();
-  openModal('templates-modal');
-});
+  function renderNodes(nodes, depth) {
+    for (const node of nodes) {
+      const row = document.createElement('div');
+      row.className = 'tree-row' + (node.type === 'file' && node.path === activeFile ? ' active' : '');
+      row.setAttribute('role', 'treeitem');
+      row.style.paddingLeft = `${10 + depth * 14}px`;
 
-$('btn-export').addEventListener('click', () => openModal('export-modal'));
-$('btn-dl-bundle').addEventListener('click', downloadBundledHtml);
-$('btn-dl-separate').addEventListener('click', downloadSeparateFiles);
-$('btn-dl-json').addEventListener('click', downloadProjectJson);
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'tree-select-btn';
 
-$('btn-import-json').addEventListener('click', () => $('import-file-input').click());
-$('import-file-input').addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const data = JSON.parse(String(reader.result));
-      const proj = {
-        id: generateId(),
-        name: data.name || file.name.replace(/\.json$/i, ''),
-        html: typeof data.html === 'string' ? data.html : '',
-        css: typeof data.css === 'string' ? data.css : '',
-        js: typeof data.js === 'string' ? data.js : '',
-        updatedAt: Date.now()
-      };
-      projects.unshift(proj);
-      saveProjects(projects);
-      switchProject(proj.id);
-      showToast('Proyek berhasil di-import');
-    } catch (err) {
-      showToast('File JSON tidak valid');
+      if (node.type === 'folder') {
+        const isCollapsed = collapsedFolders.has(node.path);
+        const chev = document.createElement('span');
+        chev.className = 'tree-chevron';
+        chev.setAttribute('aria-hidden', 'true');
+        chev.textContent = isCollapsed ? '▸' : '▾';
+
+        const name = document.createElement('span');
+        name.className = 'tree-name';
+        name.textContent = node.name;
+
+        selectBtn.append(chev, name);
+        selectBtn.setAttribute('aria-expanded', String(!isCollapsed));
+        selectBtn.addEventListener('click', () => {
+          if (collapsedFolders.has(node.path)) collapsedFolders.delete(node.path);
+          else collapsedFolders.add(node.path);
+          renderFileTree();
+        });
+      } else {
+        const lang = getLanguageInfo(node.path);
+        const badge = document.createElement('span');
+        badge.className = 'lang-tag';
+        badge.textContent = lang.badge;
+
+        const name = document.createElement('span');
+        name.className = 'tree-name';
+        name.textContent = node.name;
+
+        selectBtn.append(badge, name);
+        selectBtn.addEventListener('click', () => {
+          openFile(node.path);
+          if (isTabletOrSmaller()) {
+            setSidebarOpen(false);
+          }
+          if (isMobileViewport()) {
+            setMobileView('editor');
+          }
+        });
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'tree-row-actions';
+
+      if (node.type === 'folder') {
+        const addFileBtn = document.createElement('button');
+        addFileBtn.type = 'button';
+        addFileBtn.className = 'tree-act-btn';
+        addFileBtn.title = `Buat file di ${node.path}`;
+        addFileBtn.setAttribute('aria-label', `Buat file di folder ${node.name}`);
+        addFileBtn.textContent = '+';
+        addFileBtn.addEventListener('click', () => promptNewFile(node.path + '/'));
+        actions.appendChild(addFileBtn);
+      }
+
+      const renameBtn = document.createElement('button');
+      renameBtn.type = 'button';
+      renameBtn.className = 'tree-act-btn';
+      renameBtn.title = `Ganti nama ${node.name}`;
+      renameBtn.setAttribute('aria-label', `Ganti nama ${node.name}`);
+      renameBtn.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path></svg>`;
+      renameBtn.addEventListener('click', () => promptRenameNode(node.path));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'tree-act-btn danger';
+      delBtn.title = `Hapus ${node.name}`;
+      delBtn.setAttribute('aria-label', `Hapus ${node.name}`);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => promptDeleteNode(node.path, node.type));
+
+      actions.append(renameBtn, delBtn);
+      row.append(selectBtn, actions);
+      fileTreeEl.appendChild(row);
+
+      if (node.type === 'folder' && !collapsedFolders.has(node.path)) {
+        renderNodes(node.children, depth + 1);
+      }
     }
-  };
-  reader.readAsText(file);
-  e.target.value = '';
-});
-
-$('btn-settings').addEventListener('click', () => openModal('settings-modal'));
-settingTheme.addEventListener('change', (e) => updateSetting('theme', e.target.value));
-settingWrap.addEventListener('change', (e) => updateSetting('wordWrap', e.target.checked));
-settingAutoClose.addEventListener('change', (e) => updateSetting('autoClose', e.target.checked));
-settingSymbolBar.addEventListener('change', (e) => updateSetting('symbolBar', e.target.checked));
-
-$('btn-font-dec').addEventListener('click', () => {
-  updateSetting('fontSize', Math.max(11, settings.fontSize - 1));
-});
-$('btn-font-inc').addEventListener('click', () => {
-  updateSetting('fontSize', Math.min(22, settings.fontSize + 1));
-});
-
-// Keyboard Shortcuts
-window.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-    e.preventDefault();
-    runPreview({ clearConsole: true });
-    showToast('Live Server diperbarui');
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-    e.preventDefault();
-    saveProjects(projects);
-    runPreview({ clearConsole: true });
-    saveStatus.textContent = 'TERSIMPAN';
-    showToast('Proyek disimpan & dijalankan');
-  } else if (e.shiftKey && e.altKey && e.key.toLowerCase() === 'f') {
-    e.preventDefault();
-    $('btn-format').click();
-  } else if (e.key === 'Escape') {
-    closeDrawer();
-    document.querySelectorAll('.modal-backdrop').forEach((m) => m.classList.add('hidden'));
   }
-});
+
+  renderNodes(tree, 0);
+}
 
 // =========================================================
-// Initialize App
+// Tabs & Editor
 // =========================================================
-applySettings();
-setLayout(currentLayout);
-renderEditor();
-runPreview({ clearConsole: true });
+function openFile(path, targetLine = null) {
+  const project = getActiveProject();
+  if (!fileExists(project, path)) return;
+
+  if (!project.openTabs.includes(path)) {
+    project.openTabs.push(path);
+  }
+  project.activeFile = path;
+  persistNow();
+
+  renderOpenTabs();
+  renderFileTree();
+  loadActiveFileIntoEditor();
+
+  if (targetLine && targetLine > 0) {
+    jumpToLine(targetLine);
+  }
+  if (settings.autoRun && (previewOpen || mobileView === 'preview')) {
+    scheduleAutoPreview();
+  }
+}
+
+function closeTab(path) {
+  const project = getActiveProject();
+  const idx = project.openTabs.indexOf(path);
+  if (idx === -1) return;
+  project.openTabs.splice(idx, 1);
+
+  if (project.activeFile === path) {
+    project.activeFile = project.openTabs[Math.max(0, idx - 1)] || '';
+  }
+  persistNow();
+  renderOpenTabs();
+  renderFileTree();
+  loadActiveFileIntoEditor();
+}
+
+function renderOpenTabs() {
+  const project = getActiveProject();
+  openTabsEl.innerHTML = '';
+
+  project.openTabs.forEach((path) => {
+    const isActive = path === project.activeFile;
+    const lang = getLanguageInfo(path);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'open-tab' + (isActive ? ' active' : '');
+
+    const tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.className = 'open-tab-btn';
+    tabBtn.setAttribute('role', 'tab');
+    tabBtn.setAttribute('aria-selected', String(isActive));
+    tabBtn.title = path;
+
+    const tag = document.createElement('span');
+    tag.className = 'lang-tag';
+    tag.textContent = lang.badge;
+
+    const label = document.createElement('span');
+    label.textContent = getBaseName(path);
+
+    tabBtn.append(tag, label);
+    tabBtn.addEventListener('click', () => openFile(path));
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'open-tab-close';
+    closeBtn.setAttribute('aria-label', `Tutup tab ${getBaseName(path)}`);
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeTab(path);
+    });
+
+    wrap.append(tabBtn, closeBtn);
+    openTabsEl.appendChild(wrap);
+  });
+}
+
+function updateRunButtonLabel() {
+  const activeFile = getActiveFile();
+  const lang = getLanguageInfo(activeFile);
+  if (lang.runnable === 'js') {
+    btnRunLabel.textContent = 'Run JS';
+  } else if (lang.runnable === 'python') {
+    btnRunLabel.textContent = 'Run Python';
+  } else if (lang.runnable === 'json') {
+    btnRunLabel.textContent = 'Cek JSON';
+  } else {
+    btnRunLabel.textContent = 'Jalankan';
+  }
+}
+
+function loadActiveFileIntoEditor() {
+  const project = getActiveProject();
+  const activeFile = project.activeFile;
+
+  if (!activeFile || !fileExists(project, activeFile)) {
+    editorEmptyEl.classList.remove('hidden');
+    codeContainer.classList.add('hidden');
+    breadcrumbPathEl.textContent = 'Tidak ada file aktif';
+    statusLangEl.textContent = '-';
+    statusCursorEl.textContent = 'Ln 0, Col 0';
+    updateRunButtonLabel();
+    return;
+  }
+
+  editorEmptyEl.classList.add('hidden');
+  codeContainer.classList.remove('hidden');
+
+  const content = readFile(project, activeFile) || '';
+  const lang = getLanguageInfo(activeFile);
+
+  codeInput.value = content;
+  breadcrumbPathEl.textContent = activeFile.split('/').join(' / ');
+  statusLangEl.textContent = lang.label;
+
+  updateHighlightAndLines();
+  updateCursorPosition();
+  updateRunButtonLabel();
+
+  if (!findBar.classList.contains('hidden')) {
+    refreshFindMatches();
+  }
+}
+
+function updateHighlightAndLines() {
+  const code = codeInput.value;
+  const lang = getLanguageInfo(getActiveFile()).id;
+  codeHighlightInner.innerHTML = highlightCode(code, lang);
+
+  const count = code.split('\n').length;
+  let nums = '';
+  for (let i = 1; i <= count; i++) {
+    nums += i + (i === count ? '' : '\n');
+  }
+  lineNumbersEl.textContent = nums;
+  syncEditorScroll();
+}
+
+function syncEditorScroll() {
+  codeHighlight.scrollTop = codeInput.scrollTop;
+  codeHighlight.scrollLeft = codeInput.scrollLeft;
+  lineNumbersEl.scrollTop = codeInput.scrollTop;
+}
+
+function updateCursorPosition() {
+  const pos = codeInput.selectionStart || 0;
+  const before = codeInput.value.slice(0, pos);
+  const lines = before.split('\n');
+  const ln = lines.length;
+  const col = lines[lines.length - 1].length + 1;
+  statusCursorEl.textContent = `Ln ${ln}, Col ${col}`;
+}
+
+function jumpToLine(lineNumber) {
+  const lines = codeInput.value.split('\n');
+  const clamped = Math.max(1, Math.min(lineNumber, lines.length));
+  let offset = 0;
+  for (let i = 0; i < clamped - 1; i++) {
+    offset += lines[i].length + 1;
+  }
+  codeInput.focus();
+  codeInput.setSelectionRange(offset, offset + (lines[clamped - 1]?.length || 0));
+  const lineHeight = settings.fontSize * 1.6;
+  codeInput.scrollTop = Math.max(0, (clamped - 4) * lineHeight);
+  syncEditorScroll();
+  updateCursorPosition();
+}
+
+function handleCodeChange() {
+  const project = getActiveProject();
+  const activeFile = getActiveFile();
+  if (!activeFile) return;
+
+  project.files[activeFile] = codeInput.value;
+  project.updatedAt = Date.now();
+
+  updateHighlightAndLines();
+  updateCursorPosition();
+  scheduleSave();
+  scheduleDiagnostics();
+
+  if (settings.autoRun) {
+    scheduleAutoPreview();
+  }
+  if (!findBar.classList.contains('hidden')) {
+    refreshFindMatches();
+  }
+}
+
+function insertAtCursor(text, cursorOffset = 0) {
+  if (!getActiveFile()) return;
+  const start = codeInput.selectionStart;
+  const end = codeInput.selectionEnd;
+  const val = codeInput.value;
+  const selected = val.slice(start, end);
+
+  let inserted = text;
+  let newCursor = start + text.length + cursorOffset;
+
+  if (selected && text.length === 2 && cursorOffset === -1) {
+    inserted = text[0] + selected + text[1];
+    newCursor = start + inserted.length;
+  }
+
+  codeInput.value = val.slice(0, start) + inserted + val.slice(end);
+  codeInput.focus();
+  codeInput.setSelectionRange(newCursor, newCursor);
+  handleCodeChange();
+}
+
+function toggleLineComment() {
+  if (!getActiveFile()) return;
+  const lang = getLanguageInfo(getActiveFile());
+  const prefix = lang.comment === '#' ? '# ' : lang.comment === '--' ? '-- ' : '// ';
+  const val = codeInput.value;
+  const start = codeInput.selectionStart;
+  const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+  const lineEndIdx = val.indexOf('\n', start);
+  const lineEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
+  const lineText = val.slice(lineStart, lineEnd);
+
+  let updated;
+  if (lineText.trimStart().startsWith(prefix.trim())) {
+    updated = lineText.replace(new RegExp(`^(\\s*)${prefix.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s?`), '$1');
+  } else {
+    updated = lineText.replace(/^(\s*)/, `$1${prefix}`);
+  }
+
+  codeInput.value = val.slice(0, lineStart) + updated + val.slice(lineEnd);
+  codeInput.focus();
+  codeInput.setSelectionRange(lineStart + updated.length, lineStart + updated.length);
+  handleCodeChange();
+}
+
+// =========================================================
+// In-File Find & Replace
+// =========================================================
+function openFindBar() {
+  if (!getActiveFile()) return;
+  findBar.classList.remove('hidden');
+  const sel = codeInput.value.slice(codeInput.selectionStart, codeInput.selectionEnd);
+  if (sel && !sel.includes('\n') && sel.length < 60) {
+    findInput.value = sel;
+  }
+  findInput.focus();
+  findInput.select();
+  refreshFindMatches();
+}
+
+function closeFindBar() {
+  findBar.classList.add('hidden');
+  codeInput.focus();
+}
+
+function refreshFindMatches() {
+  const query = findInput.value;
+  findMatches = [];
+  findCursor = -1;
+
+  if (!query) {
+    findCountEl.textContent = '0 hasil';
+    return;
+  }
+
+  const text = codeInput.value.toLowerCase();
+  const needle = query.toLowerCase();
+  let idx = text.indexOf(needle, 0);
+  while (idx !== -1) {
+    findMatches.push({ start: idx, end: idx + query.length });
+    idx = text.indexOf(needle, idx + Math.max(1, needle.length));
+  }
+
+  findCountEl.textContent = `${findMatches.length} hasil`;
+}
+
+function navigateFind(step) {
+  if (findMatches.length === 0) {
+    refreshFindMatches();
+    if (findMatches.length === 0) return;
+  }
+  findCursor = (findCursor + step + findMatches.length) % findMatches.length;
+  const hit = findMatches[findCursor];
+  codeInput.focus();
+  codeInput.setSelectionRange(hit.start, hit.end);
+  const beforeLines = codeInput.value.slice(0, hit.start).split('\n').length;
+  codeInput.scrollTop = Math.max(0, (beforeLines - 4) * settings.fontSize * 1.6);
+  syncEditorScroll();
+  findCountEl.textContent = `${findCursor + 1}/${findMatches.length}`;
+}
+
+function replaceCurrentMatch() {
+  if (findMatches.length === 0) return;
+  if (findCursor < 0) navigateFind(1);
+  const hit = findMatches[findCursor];
+  if (!hit) return;
+
+  const replacement = replaceInput.value;
+  codeInput.value = codeInput.value.slice(0, hit.start) + replacement + codeInput.value.slice(hit.end);
+  handleCodeChange();
+  refreshFindMatches();
+  if (findMatches.length > 0) navigateFind(0);
+}
+
+function replaceAllMatches() {
+  const query = findInput.value;
+  if (!query || findMatches.length === 0) return;
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const count = findMatches.length;
+  codeInput.value = codeInput.value.replace(new RegExp(escaped, 'gi'), replaceInput.value);
+  handleCodeChange();
+  refreshFindMatches();
+  showToast(`${count} kecocokan diganti.`);
+}
+
+// =========================================================
+// Project-Wide Search
+// =========================================================
+function runProjectSearch() {
+  const query = projectSearchInput.value.trim();
+  searchResultsEl.innerHTML = '';
+
+  if (!query) {
+    searchSummaryEl.textContent = 'Ketik kata kunci untuk mencari di semua file proyek.';
+    return;
+  }
+
+  const results = searchInProject(getActiveProject(), query, searchCaseSensitive);
+  const totalHits = results.reduce((sum, r) => sum + r.matches.length, 0);
+
+  if (totalHits === 0) {
+    searchSummaryEl.textContent = `Tidak ada hasil untuk "${query}".`;
+    return;
+  }
+
+  searchSummaryEl.textContent = `${totalHits} hasil di ${results.length} file.`;
+
+  results.forEach((fileResult) => {
+    const group = document.createElement('div');
+    group.className = 'search-file-group';
+
+    const head = document.createElement('div');
+    head.className = 'search-file-head';
+    head.textContent = `${fileResult.path} (${fileResult.matches.length})`;
+    group.appendChild(head);
+
+    fileResult.matches.slice(0, 30).forEach((hit) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'search-hit-btn';
+
+      const ln = document.createElement('span');
+      ln.className = 'search-hit-line';
+      ln.textContent = `:${hit.line}`;
+
+      const txt = document.createElement('span');
+      txt.className = 'search-hit-text';
+      txt.textContent = hit.text.trim();
+
+      btn.append(ln, txt);
+      btn.addEventListener('click', () => {
+        openFile(fileResult.path, hit.line);
+        if (isTabletOrSmaller()) setSidebarOpen(false);
+        if (isMobileViewport()) setMobileView('editor');
+      });
+
+      group.appendChild(btn);
+    });
+
+    searchResultsEl.appendChild(group);
+  });
+}
+
+// =========================================================
+// Live Preview & Smart Run
+// =========================================================
+function runLivePreview(clearConsole = false) {
+  const project = getActiveProject();
+  if (clearConsole) {
+    consoleLogs = [];
+    unreadConsoleErrors = 0;
+    renderConsole();
+  }
+
+  const doc = buildPreviewDocument(project, getActiveFile(), settings.theme);
+  previewEntryLabel.textContent = doc.entryPath || 'Tidak ada HTML';
+  previewIframe.srcdoc = doc.html;
+}
+
+function scheduleAutoPreview() {
+  clearTimeout(autoRunTimer);
+  autoRunTimer = setTimeout(() => {
+    if (previewOpen || (isMobileViewport() && mobileView === 'preview')) {
+      runLivePreview(false);
+    }
+  }, 420);
+}
+
+async function runActiveTarget() {
+  const activeFile = getActiveFile();
+  const lang = getLanguageInfo(activeFile);
+
+  if (lang.runnable === 'js') {
+    if (isMobileViewport()) {
+      setMobileView('terminal');
+    } else {
+      setDockOpen(true);
+    }
+    setDockTab('terminal');
+    await terminal.execute(`node ${activeFile}`);
+    return;
+  }
+
+  if (lang.runnable === 'python') {
+    if (isMobileViewport()) {
+      setMobileView('terminal');
+    } else {
+      setDockOpen(true);
+    }
+    setDockTab('terminal');
+    await terminal.execute(`python ${activeFile}`);
+    return;
+  }
+
+  if (lang.runnable === 'json') {
+    if (isMobileViewport()) {
+      setMobileView('terminal');
+    } else {
+      setDockOpen(true);
+    }
+    setDockTab('terminal');
+    await terminal.execute(`json ${activeFile}`);
+    return;
+  }
+
+  runLivePreview(true);
+  if (isMobileViewport()) {
+    setMobileView('preview');
+  } else if (!previewOpen) {
+    setPreviewOpen(true);
+  }
+  showToast('Live Preview dijalankan.');
+}
+
+// =========================================================
+// Terminal, Console & Diagnostics Rendering
+// =========================================================
+function renderTerminal() {
+  terminalPromptEl.textContent = `${terminal.getPromptPath()} $`;
+  terminalOutputEl.innerHTML = '';
+
+  terminal.lines.forEach((line) => {
+    const div = document.createElement('div');
+    div.className = `term-line ${line.level}`;
+    div.textContent = line.text;
+    terminalOutputEl.appendChild(div);
+  });
+
+  terminalOutputEl.scrollTop = terminalOutputEl.scrollHeight;
+}
+
+function updateConsoleBadge() {
+  if (unreadConsoleErrors > 0) {
+    consoleBadgeEl.textContent = unreadConsoleErrors > 99 ? '99+' : String(unreadConsoleErrors);
+    consoleBadgeEl.classList.remove('hidden');
+  } else {
+    consoleBadgeEl.classList.add('hidden');
+  }
+}
+
+function renderConsole() {
+  updateConsoleBadge();
+  consoleOutputEl.innerHTML = '';
+
+  if (consoleLogs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'dock-empty';
+    empty.textContent = 'Belum ada output console dari Live Preview. Klik Jalankan atau panggil console.log().';
+    consoleOutputEl.appendChild(empty);
+    return;
+  }
+
+  consoleLogs.forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = `console-row ${entry.type}`;
+
+    const lvl = document.createElement('span');
+    lvl.className = 'console-level';
+    lvl.textContent = entry.type;
+
+    const msg = document.createElement('span');
+    msg.className = 'console-msg';
+    msg.textContent = entry.message;
+
+    const time = document.createElement('span');
+    time.className = 'console-time';
+    time.textContent = formatTime(entry.time);
+
+    row.append(lvl, msg, time);
+    consoleOutputEl.appendChild(row);
+  });
+
+  consoleOutputEl.scrollTop = consoleOutputEl.scrollHeight;
+}
+
+function scheduleDiagnostics() {
+  clearTimeout(diagTimer);
+  diagTimer = setTimeout(() => {
+    problems = analyzeProject(getActiveProject());
+    renderProblems();
+  }, 300);
+}
+
+function renderProblems() {
+  const count = problems.length;
+  statusProblemsText.textContent = `${count} masalah`;
+
+  if (count > 0) {
+    problemsBadgeEl.textContent = String(count);
+    problemsBadgeEl.classList.remove('hidden');
+  } else {
+    problemsBadgeEl.classList.add('hidden');
+  }
+
+  problemsListEl.innerHTML = '';
+  if (count === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'dock-empty';
+    empty.textContent = 'Tidak ada masalah sintaks atau referensi terdeteksi di proyek ini.';
+    problemsListEl.appendChild(empty);
+    return;
+  }
+
+  problems.forEach((prob) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'problem-row';
+
+    const sev = document.createElement('span');
+    sev.className = `problem-sev ${prob.severity}`;
+    sev.textContent = prob.severity === 'error' ? 'ERR' : 'WARN';
+
+    const msg = document.createElement('span');
+    msg.textContent = prob.message;
+
+    const loc = document.createElement('span');
+    loc.className = 'problem-loc';
+    loc.textContent = `${prob.path}:${prob.line}`;
+
+    btn.append(sev, msg, loc);
+    btn.addEventListener('click', () => {
+      openFile(prob.path, prob.line);
+      if (isMobileViewport()) setMobileView('editor');
+    });
+
+    problemsListEl.appendChild(btn);
+  });
+}
+
+// =========================================================
+// Modals (Accessible Open / Close / Escape / Focus Return)
+// =========================================================
+function openModal(modalEl, focusEl = null) {
+  modalReturnFocus = document.activeElement;
+  modalEl.classList.remove('hidden');
+  if (focusEl) {
+    setTimeout(() => focusEl.focus(), 20);
+  }
+}
+
+function closeModal(modalEl) {
+  modalEl.classList.add('hidden');
+  if (modalReturnFocus && typeof modalReturnFocus.focus === 'function') {
+    modalReturnFocus.focus();
+  }
+  modalReturnFocus = null;
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((m) => closeModal(m));
+}
+
+function showInputDialog({ title, label, placeholder, value = '', hint = '', submitLabel = 'Simpan', onSubmit }) {
+  inputModalTitle.textContent = title;
+  inputModalLabel.textContent = label;
+  inputModalField.placeholder = placeholder || '';
+  inputModalField.value = value;
+  inputModalHint.textContent = hint;
+  inputModalSubmit.textContent = submitLabel;
+  inputModalError.classList.add('hidden');
+  inputModalError.textContent = '';
+  inputModalSubmitHandler = onSubmit;
+  openModal(inputModal, inputModalField);
+  setTimeout(() => inputModalField.select(), 25);
+}
+
+function showConfirmDialog({ title, description, okLabel = 'Hapus', onConfirm }) {
+  confirmModalTitle.textContent = title;
+  confirmModalDesc.textContent = description;
+  confirmModalOk.textContent = okLabel;
+  confirmModalOkHandler = onConfirm;
+  openModal(confirmModal, confirmModalOk);
+}
+
+// =========================================================
+// File, Folder & Project CRUD Dialogs
+// =========================================================
+function promptNewFile(prefix = '') {
+  showInputDialog({
+    title: 'Buat File Baru',
+    label: 'Path atau nama file (mendukung folder otomatis)',
+    placeholder: 'contoh: src/app.js, main.py, style.css, notes.md',
+    value: prefix,
+    hint: 'Bisa buat tipe file apa saja: .html, .css, .js, .ts, .py, .json, .md, .sql, .svg, .txt.',
+    submitLabel: 'Buat File',
+    onSubmit: (raw) => {
+      const norm = normalizePath(raw);
+      if (!norm) return 'Nama file tidak boleh kosong.';
+      const project = getActiveProject();
+      if (fileExists(project, norm)) return `File "${norm}" sudah ada.`;
+      writeFile(project, norm, getStarterContentForFile(norm));
+      openFile(norm);
+      scheduleDiagnostics();
+      showToast(`File ${norm} dibuat.`);
+      return null;
+    }
+  });
+}
+
+function promptNewFolder(prefix = '') {
+  showInputDialog({
+    title: 'Buat Folder Baru',
+    label: 'Nama folder',
+    placeholder: 'contoh: components atau src/utils',
+    value: prefix,
+    hint: 'Gunakan tanda / untuk membuat subfolder bertingkat.',
+    submitLabel: 'Buat Folder',
+    onSubmit: (raw) => {
+      const norm = normalizePath(raw);
+      if (!norm) return 'Nama folder tidak boleh kosong.';
+      try {
+        createFolder(getActiveProject(), norm);
+      } catch (err) {
+        return err.message;
+      }
+      persistNow();
+      renderFileTree();
+      showToast(`Folder ${norm} dibuat.`);
+      return null;
+    }
+  });
+}
+
+function promptRenameNode(oldPath) {
+  showInputDialog({
+    title: 'Ganti Nama',
+    label: 'Nama path baru',
+    value: oldPath,
+    hint: 'Kamu juga bisa memindahkan lokasi dengan mengubah nama folder di depannya.',
+    submitLabel: 'Simpan Nama',
+    onSubmit: (raw) => {
+      const project = getActiveProject();
+      try {
+        const res = renameNode(project, oldPath, raw);
+        res.renamedFiles.forEach(({ from, to }) => {
+          project.openTabs = project.openTabs.map((t) => (t === from ? to : t));
+          if (project.activeFile === from) project.activeFile = to;
+        });
+        persistNow();
+        renderFileTree();
+        renderOpenTabs();
+        loadActiveFileIntoEditor();
+        scheduleDiagnostics();
+        showToast(`Nama diubah menjadi ${res.to}.`);
+        return null;
+      } catch (err) {
+        return err.message;
+      }
+    }
+  });
+}
+
+function promptDeleteNode(path, type) {
+  showConfirmDialog({
+    title: type === 'folder' ? 'Hapus Folder' : 'Hapus File',
+    description: type === 'folder'
+      ? `Hapus folder "${path}" beserta seluruh file di dalamnya? Tindakan ini tidak bisa dibatalkan.`
+      : `Hapus file "${path}" secara permanen dari proyek ini?`,
+    okLabel: 'Hapus',
+    onConfirm: () => {
+      const project = getActiveProject();
+      const removed = deleteNode(project, path);
+      project.openTabs = project.openTabs.filter((t) => !removed.includes(t));
+      if (removed.includes(project.activeFile)) {
+        project.activeFile = project.openTabs[project.openTabs.length - 1] || Object.keys(project.files)[0] || '';
+        if (project.activeFile && !project.openTabs.includes(project.activeFile)) {
+          project.openTabs.push(project.activeFile);
+        }
+      }
+      persistNow();
+      renderFileTree();
+      renderOpenTabs();
+      loadActiveFileIntoEditor();
+      scheduleDiagnostics();
+      showToast(`"${path}" dihapus.`);
+    }
+  });
+}
+
+function promptRenameProject() {
+  const project = getActiveProject();
+  showInputDialog({
+    title: 'Ganti Nama Proyek',
+    label: 'Nama proyek',
+    value: project.name,
+    hint: 'Nama ini tampil di topbar, Explorer, dan prompt Terminal.',
+    submitLabel: 'Simpan',
+    onSubmit: (raw) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return 'Nama proyek tidak boleh kosong.';
+      project.name = trimmed;
+      project.updatedAt = Date.now();
+      persistNow();
+      renderFileTree();
+      renderProjectsList();
+      renderTerminal();
+      showToast('Nama proyek diperbarui.');
+      return null;
+    }
+  });
+}
+
+function promptNewProject() {
+  showInputDialog({
+    title: 'Buat Proyek Baru',
+    label: 'Nama proyek baru',
+    placeholder: 'contoh: Aplikasi Catatan',
+    value: `Proyek ${projects.length + 1}`,
+    hint: 'Akan dimulai dari template Starter Web Studio dan bisa kamu ubah bebas.',
+    submitLabel: 'Buat Proyek',
+    onSubmit: (raw) => {
+      const name = raw.trim();
+      if (!name) return 'Nama proyek tidak boleh kosong.';
+      const proj = createProjectFromTemplate(TEMPLATES[0], name);
+      projects.unshift(proj);
+      switchProject(proj.id);
+      showToast(`Proyek "${name}" dibuat.`);
+      return null;
+    }
+  });
+}
+
+// =========================================================
+// Projects & Templates Rendering
+// =========================================================
+function switchProject(projectId) {
+  activeProjectId = projectId;
+  setActiveProjectId(projectId);
+  collapsedFolders.clear();
+  consoleLogs = [];
+  unreadConsoleErrors = 0;
+
+  renderProjectsList();
+  renderFileTree();
+  renderOpenTabs();
+  loadActiveFileIntoEditor();
+  renderConsole();
+  terminal.resetForProject();
+  scheduleDiagnostics();
+  runLivePreview(true);
+}
+
+function renderProjectsList() {
+  projectListEl.innerHTML = '';
+
+  projects.forEach((proj) => {
+    const isActive = proj.id === activeProjectId;
+    const item = document.createElement('div');
+    item.className = 'project-item' + (isActive ? ' active' : '');
+
+    const top = document.createElement('div');
+    top.className = 'project-item-top';
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'project-select-btn';
+    selectBtn.textContent = proj.name;
+    selectBtn.addEventListener('click', () => {
+      switchProject(proj.id);
+      if (isTabletOrSmaller()) setSidebarOpen(false);
+    });
+
+    top.appendChild(selectBtn);
+
+    if (projects.length > 1) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'tree-act-btn danger';
+      delBtn.setAttribute('aria-label', `Hapus proyek ${proj.name}`);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        showConfirmDialog({
+          title: 'Hapus Proyek',
+          description: `Hapus proyek "${proj.name}" beserta semua filenya secara permanen?`,
+          okLabel: 'Hapus Proyek',
+          onConfirm: () => {
+            projects = projects.filter((p) => p.id !== proj.id);
+            if (activeProjectId === proj.id) {
+              switchProject(projects[0].id);
+            } else {
+              persistNow();
+              renderProjectsList();
+            }
+            showToast(`Proyek "${proj.name}" dihapus.`);
+          }
+        });
+      });
+      top.appendChild(delBtn);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'project-item-meta';
+    const count = Object.keys(proj.files || {}).length;
+    meta.textContent = `${count} file • Diubah ${formatDate(proj.updatedAt)}`;
+
+    item.append(top, meta);
+    projectListEl.appendChild(item);
+  });
+}
+
+function renderTemplates() {
+  templateGridEl.innerHTML = '';
+  TEMPLATES.forEach((tpl) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'template-card';
+
+    const tag = document.createElement('span');
+    tag.className = 'template-tag';
+    tag.textContent = tpl.badge;
+
+    const title = document.createElement('strong');
+    title.textContent = tpl.name;
+
+    const desc = document.createElement('span');
+    desc.textContent = tpl.description;
+
+    btn.append(tag, title, desc);
+    btn.addEventListener('click', () => {
+      const created = createProjectFromTemplate(tpl);
+      projects.unshift(created);
+      closeModal($('templates-modal'));
+      switchProject(created.id);
+      showToast(`Template "${tpl.name}" siap digunakan.`);
+    });
+
+    templateGridEl.appendChild(btn);
+  });
+}
+
+// =========================================================
+// Command Palette / Quick Open
+// =========================================================
+function getCommandPaletteEntries(rawQuery) {
+  const q = rawQuery.trim();
+  const isCommandMode = q.startsWith('>');
+  const term = (isCommandMode ? q.slice(1) : q).trim().toLowerCase();
+
+  const commands = [
+    { kind: 'cmd', label: 'Buat File Baru', meta: 'File', action: () => promptNewFile('') },
+    { kind: 'cmd', label: 'Buat Folder Baru', meta: 'Folder', action: () => promptNewFolder('') },
+    { kind: 'cmd', label: 'Buka atau Tutup Terminal', meta: 'Ctrl+`', action: () => { if (isMobileViewport()) setMobileView('terminal'); else setDockOpen(!dockOpen); setDockTab('terminal'); } },
+    { kind: 'cmd', label: 'Jalankan File Aktif / Preview', meta: 'Ctrl+Enter', action: () => runActiveTarget() },
+    { kind: 'cmd', label: 'Rapikan Kode File Aktif', meta: 'Shift+Alt+F', action: () => formatActiveFile() },
+    { kind: 'cmd', label: 'Cari & Ganti di File Ini', meta: 'Ctrl+F', action: () => openFindBar() },
+    { kind: 'cmd', label: 'Cari Teks di Seluruh Proyek', meta: 'Ctrl+Shift+F', action: () => { setSidebarOpen(true); setSidebarPanel('search'); } },
+    { kind: 'cmd', label: 'Ganti Tema Gelap / Terang', meta: 'Tema', action: () => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }) },
+    { kind: 'cmd', label: 'Pilih Template Proyek', meta: 'Template', action: () => openModal($('templates-modal')) },
+    { kind: 'cmd', label: 'Ekspor & Cadangkan Proyek', meta: 'Ekspor', action: () => openExportModal() },
+    { kind: 'cmd', label: 'Buka Setelan Editor', meta: 'Setelan', action: () => openModal($('settings-modal')) }
+  ];
+
+  const files = Object.keys(getActiveProject().files)
+    .sort()
+    .map((path) => ({
+      kind: 'file',
+      label: path,
+      meta: getLanguageInfo(path).label,
+      action: () => {
+        openFile(path);
+        if (isMobileViewport()) setMobileView('editor');
+      }
+    }));
+
+  const source = isCommandMode ? commands : [...files, ...commands];
+  if (!term) return source;
+  return source.filter(
+    (item) => item.label.toLowerCase().includes(term) || item.meta.toLowerCase().includes(term)
+  );
+}
+
+function openPalette(prefill = '') {
+  paletteInput.value = prefill;
+  paletteSelectedIndex = 0;
+  renderPaletteItems();
+  openModal(paletteModal, paletteInput);
+}
+
+function renderPaletteItems() {
+  currentPaletteItems = getCommandPaletteEntries(paletteInput.value);
+  if (paletteSelectedIndex >= currentPaletteItems.length) {
+    paletteSelectedIndex = Math.max(0, currentPaletteItems.length - 1);
+  }
+  paletteListEl.innerHTML = '';
+
+  if (currentPaletteItems.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'dock-empty';
+    empty.style.padding = '12px';
+    empty.textContent = 'Tidak ada file atau perintah yang cocok.';
+    paletteListEl.appendChild(empty);
+    return;
+  }
+
+  currentPaletteItems.forEach((item, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'palette-item' + (idx === paletteSelectedIndex ? ' selected' : '');
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(idx === paletteSelectedIndex));
+
+    const label = document.createElement('span');
+    label.textContent = item.label;
+
+    const meta = document.createElement('span');
+    meta.className = 'palette-meta';
+    meta.textContent = item.meta;
+
+    btn.append(label, meta);
+    btn.addEventListener('click', () => {
+      closeModal(paletteModal);
+      item.action();
+    });
+    paletteListEl.appendChild(btn);
+  });
+}
+
+// =========================================================
+// Format & Export
+// =========================================================
+function formatActiveFile() {
+  const activeFile = getActiveFile();
+  if (!activeFile) return;
+  const lang = getLanguageInfo(activeFile).id;
+  codeInput.value = formatCode(codeInput.value, lang);
+  handleCodeChange();
+  showToast(`Kode ${getBaseName(activeFile)} dirapikan.`);
+}
+
+function openExportModal() {
+  const activeFile = getActiveFile();
+  $('export-active-desc').textContent = activeFile
+    ? `Unduh ${activeFile} ke penyimpanan perangkat.`
+    : 'Tidak ada file aktif yang sedang dibuka.';
+  $('btn-dl-active').disabled = !activeFile;
+  openModal($('export-modal'));
+}
+
+// =========================================================
+// Drag Resizers (Desktop)
+// =========================================================
+function setupHorizontalDrag(resizerEl, onDrag) {
+  let dragging = false;
+  resizerEl.addEventListener('pointerdown', (e) => {
+    if (isTabletOrSmaller()) return;
+    dragging = true;
+    resizerEl.classList.add('dragging');
+    resizerEl.setPointerCapture(e.pointerId);
+    previewIframe.style.pointerEvents = 'none';
+  });
+
+  resizerEl.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    onDrag(e);
+  });
+
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    resizerEl.classList.remove('dragging');
+    previewIframe.style.pointerEvents = '';
+  };
+
+  resizerEl.addEventListener('pointerup', end);
+  resizerEl.addEventListener('pointercancel', end);
+}
+
+// =========================================================
+// Event Listeners
+// =========================================================
+function bindEvents() {
+  // Topbar actions
+  btnToggleSidebar.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
+  btnToggleTerminal.addEventListener('click', () => setDockOpen(!dockOpen));
+  btnTogglePreview.addEventListener('click', () => setPreviewOpen(!previewOpen));
+  btnRunActive.addEventListener('click', () => runActiveTarget());
+  $('btn-rename-project').addEventListener('click', () => promptRenameProject());
+  $('btn-command-palette').addEventListener('click', () => openPalette(''));
+  $('btn-mobile-palette').addEventListener('click', () => openPalette(''));
+  btnThemeQuick.addEventListener('click', () => {
+    updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
+    runLivePreview(false);
+  });
+
+  // Activity bar & sidebar sheet tabs
+  document.querySelectorAll('.activity-btn[data-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const panel = btn.dataset.panel;
+      if (sidebarOpen && sidebarPanel === panel) {
+        setSidebarOpen(false);
+      } else {
+        sidebarOpen = true;
+        setSidebarPanel(panel);
+        syncLayoutUI();
+      }
+    });
+  });
+
+  document.querySelectorAll('.sheet-tab[data-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => setSidebarPanel(btn.dataset.panel));
+  });
+
+  $('btn-close-sidebar-mobile').addEventListener('click', () => setSidebarOpen(false));
+  sidebarBackdrop.addEventListener('click', () => setSidebarOpen(false));
+
+  // Explorer CRUD
+  $('btn-new-file').addEventListener('click', () => promptNewFile(''));
+  $('btn-new-folder').addEventListener('click', () => promptNewFolder(''));
+  $('btn-empty-new-file').addEventListener('click', () => promptNewFile(''));
+  $('btn-empty-open-explorer').addEventListener('click', () => {
+    setSidebarOpen(true);
+    setSidebarPanel('explorer');
+  });
+
+  $('btn-upload-files').addEventListener('click', () => $('upload-file-input').click());
+  $('upload-file-input').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    const project = getActiveProject();
+    let lastPath = '';
+    for (const f of files) {
+      const text = await f.text();
+      lastPath = writeFile(project, f.name, text);
+    }
+    e.target.value = '';
+    if (lastPath) openFile(lastPath);
+    scheduleDiagnostics();
+    showToast(`${files.length} file berhasil diunggah.`);
+  });
+
+  // Sidebar mobile utility buttons & Activity Bar modals
+  $('btn-templates').addEventListener('click', () => openModal($('templates-modal')));
+  $('btn-mobile-templates').addEventListener('click', () => { setSidebarOpen(false); openModal($('templates-modal')); });
+  $('btn-export').addEventListener('click', () => openExportModal());
+  $('btn-mobile-export').addEventListener('click', () => { setSidebarOpen(false); openExportModal(); });
+  $('btn-settings').addEventListener('click', () => openModal($('settings-modal')));
+  $('btn-mobile-settings').addEventListener('click', () => { setSidebarOpen(false); openModal($('settings-modal')); });
+
+  // Search panel
+  projectSearchInput.addEventListener('input', () => runProjectSearch());
+  btnSearchCase.addEventListener('click', () => {
+    searchCaseSensitive = !searchCaseSensitive;
+    btnSearchCase.setAttribute('aria-pressed', String(searchCaseSensitive));
+    runProjectSearch();
+  });
+
+  // Projects panel
+  $('btn-new-project').addEventListener('click', () => promptNewProject());
+  $('btn-import-json').addEventListener('click', () => $('import-file-input').click());
+  $('import-file-input').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const imported = normalizeProject(parsed);
+      if (!imported || Object.keys(imported.files).length === 0) {
+        throw new Error('Format proyek tidak valid.');
+      }
+      imported.id = 'proj_' + Date.now().toString(36);
+      projects.unshift(imported);
+      switchProject(imported.id);
+      showToast(`Proyek "${imported.name}" berhasil di-import.`);
+    } catch (err) {
+      showToast('Gagal membaca file cadangan JSON.');
+    }
+    e.target.value = '';
+  });
+
+  // Editor events
+  codeInput.addEventListener('input', handleCodeChange);
+  codeInput.addEventListener('scroll', syncEditorScroll);
+  codeInput.addEventListener('click', updateCursorPosition);
+  codeInput.addEventListener('keyup', updateCursorPosition);
+
+  codeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      insertAtCursor('  ', 0);
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+      e.preventDefault();
+      toggleLineComment();
+      return;
+    }
+
+    if (e.key === 'Enter') {
+      const pos = codeInput.selectionStart;
+      const val = codeInput.value;
+      const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+      const lineBefore = val.slice(lineStart, pos);
+      const indentMatch = lineBefore.match(/^[\t ]*/);
+      let indent = indentMatch ? indentMatch[0] : '';
+      if (/[{\[(:\>]$/.test(lineBefore.trimEnd())) {
+        indent += '  ';
+      }
+      if (indent) {
+        e.preventDefault();
+        insertAtCursor('\n' + indent, 0);
+      }
+      return;
+    }
+
+    if (settings.autoClose && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const pairs = { '(': '()', '{': '{}', '[': '[]', '"': '""', "'": "''", '`': '``' };
+      if (pairs[e.key]) {
+        e.preventDefault();
+        insertAtCursor(pairs[e.key], -1);
+      }
+    }
+  });
+
+  // Editor toolbar buttons
+  $('btn-find-toggle').addEventListener('click', () => {
+    if (findBar.classList.contains('hidden')) openFindBar();
+    else closeFindBar();
+  });
+  $('btn-format').addEventListener('click', () => formatActiveFile());
+  $('btn-copy-code').addEventListener('click', async () => {
+    if (!getActiveFile()) return;
+    try {
+      await navigator.clipboard.writeText(codeInput.value);
+      showToast('Kode disalin ke clipboard.');
+    } catch {
+      codeInput.select();
+      document.execCommand('copy');
+      showToast('Kode disalin.');
+    }
+  });
+
+  // Find & Replace events
+  findInput.addEventListener('input', () => refreshFindMatches());
+  findInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      navigateFind(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      closeFindBar();
+    }
+  });
+  $('btn-find-prev').addEventListener('click', () => navigateFind(-1));
+  $('btn-find-next').addEventListener('click', () => navigateFind(1));
+  $('btn-find-close').addEventListener('click', () => closeFindBar());
+  $('btn-replace-one').addEventListener('click', () => replaceCurrentMatch());
+  $('btn-replace-all').addEventListener('click', () => replaceAllMatches());
+
+  // Symbol bar
+  symbolBar.addEventListener('click', (e) => {
+    const btn = e.target.closest('.sym-btn');
+    if (!btn) return;
+    if (btn.dataset.action === 'tab') {
+      insertAtCursor('  ', 0);
+    } else if (btn.dataset.action === 'comment') {
+      toggleLineComment();
+    } else if (btn.dataset.insert) {
+      insertAtCursor(btn.dataset.insert, parseInt(btn.dataset.cursor || '0', 10));
+    }
+  });
+
+  // Bottom dock tabs & actions
+  document.querySelectorAll('.panel-tab').forEach((btn) => {
+    btn.addEventListener('click', () => setDockTab(btn.dataset.dock));
+  });
+  $('btn-close-dock').addEventListener('click', () => setDockOpen(false));
+  $('btn-clear-dock').addEventListener('click', () => {
+    if (activeDock === 'terminal') {
+      terminal.clear();
+    } else if (activeDock === 'console') {
+      consoleLogs = [];
+      unreadConsoleErrors = 0;
+      renderConsole();
+    } else {
+      scheduleDiagnostics();
+      showToast('Pemeriksaan masalah diperbarui.');
+    }
+  });
+
+  // Terminal form & shortcuts
+  terminalForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cmd = terminalInput.value;
+    terminalInput.value = '';
+    await terminal.execute(cmd);
+    terminalInput.focus();
+  });
+
+  terminalInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (terminal.history.length === 0) return;
+      terminal.historyIndex = Math.max(0, terminal.historyIndex - 1);
+      terminalInput.value = terminal.history[terminal.historyIndex] || '';
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (terminal.history.length === 0) return;
+      terminal.historyIndex = Math.min(terminal.history.length, terminal.historyIndex + 1);
+      terminalInput.value = terminal.history[terminal.historyIndex] || '';
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const res = terminal.getAutocomplete(terminalInput.value);
+      terminalInput.value = res.value;
+      if (res.suggestions.length > 1) {
+        terminal.print(res.suggestions.join('   '), 'muted');
+      }
+    }
+  });
+
+  $('terminal-shortcuts').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.term-chip');
+    if (!btn) return;
+    if (btn.dataset.cmd) {
+      await terminal.execute(btn.dataset.cmd);
+    } else if (btn.dataset.fill) {
+      terminalInput.value = btn.dataset.fill;
+      terminalInput.focus();
+    } else if (btn.dataset.action === 'hist-up') {
+      if (terminal.history.length > 0) {
+        terminal.historyIndex = Math.max(0, terminal.historyIndex - 1);
+        terminalInput.value = terminal.history[terminal.historyIndex] || '';
+        terminalInput.focus();
+      }
+    } else if (btn.dataset.action === 'tab-complete') {
+      const res = terminal.getAutocomplete(terminalInput.value);
+      terminalInput.value = res.value;
+      if (res.suggestions.length > 1) terminal.print(res.suggestions.join('   '), 'muted');
+      terminalInput.focus();
+    }
+  });
+
+  // Console live eval form
+  consoleEvalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const expr = consoleEvalInput.value.trim();
+    if (!expr) return;
+    consoleEvalInput.value = '';
+    consoleLogs.push({ type: 'log', message: `> ${expr}`, time: Date.now() });
+    renderConsole();
+    try {
+      previewIframe.contentWindow?.postMessage({ source: 'codingtanpapc-eval', code: expr }, '*');
+    } catch {
+      consoleLogs.push({ type: 'error', message: 'Preview belum aktif untuk evaluasi JS.', time: Date.now() });
+      renderConsole();
+    }
+  });
+
+  // Preview controls
+  btnAutoRun.addEventListener('click', () => {
+    updateSettings({ autoRun: !settings.autoRun });
+    showToast(settings.autoRun ? 'Auto-reload aktif.' : 'Auto-reload dimatikan.');
+  });
+  $('btn-reload-preview').addEventListener('click', () => {
+    runLivePreview(true);
+    showToast('Live Preview dimuat ulang.');
+  });
+  $('btn-open-tab').addEventListener('click', () => {
+    const doc = buildPreviewDocument(getActiveProject(), getActiveFile(), settings.theme);
+    if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+    lastBlobUrl = URL.createObjectURL(new Blob([doc.html], { type: 'text/html' }));
+    window.open(lastBlobUrl, '_blank', 'noopener');
+  });
+
+  document.querySelectorAll('.vp-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.vp-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      iframeFrame.setAttribute('data-vp', btn.dataset.vp);
+    });
+  });
+
+  // Status bar triggers
+  $('status-problems-btn').addEventListener('click', () => {
+    setDockOpen(true);
+    setDockTab('problems');
+  });
+  $('status-terminal-btn').addEventListener('click', () => {
+    setDockOpen(!dockOpen);
+    if (dockOpen) setDockTab('terminal');
+  });
+
+  // Mobile bottom nav
+  document.querySelectorAll('.mobile-nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setMobileView(btn.dataset.mobileView));
+  });
+
+  // Modal close buttons & backdrop clicks
+  document.querySelectorAll('.modal-close').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = $(btn.dataset.close);
+      if (target) closeModal(target);
+    });
+  });
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal(backdrop);
+    });
+  });
+
+  // Input & Confirm modal handlers
+  inputModalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!inputModalSubmitHandler) return;
+    const errMsg = inputModalSubmitHandler(inputModalField.value);
+    if (errMsg) {
+      inputModalError.textContent = errMsg;
+      inputModalError.classList.remove('hidden');
+      inputModalField.focus();
+    } else {
+      closeModal(inputModal);
+    }
+  });
+
+  confirmModalOk.addEventListener('click', () => {
+    const fn = confirmModalOkHandler;
+    closeModal(confirmModal);
+    if (fn) fn();
+  });
+
+  // Command palette input & arrow keys
+  paletteInput.addEventListener('input', () => {
+    paletteSelectedIndex = 0;
+    renderPaletteItems();
+  });
+  paletteInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      paletteSelectedIndex = Math.min(currentPaletteItems.length - 1, paletteSelectedIndex + 1);
+      renderPaletteItems();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      paletteSelectedIndex = Math.max(0, paletteSelectedIndex - 1);
+      renderPaletteItems();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = currentPaletteItems[paletteSelectedIndex];
+      if (item) {
+        closeModal(paletteModal);
+        item.action();
+      }
+    }
+  });
+
+  // Export actions
+  $('btn-dl-active').addEventListener('click', () => {
+    const activeFile = getActiveFile();
+    if (!activeFile) return;
+    triggerDownload(getBaseName(activeFile), readFile(getActiveProject(), activeFile) || '');
+    closeModal($('export-modal'));
+    showToast(`File ${getBaseName(activeFile)} diunduh.`);
+  });
+
+  $('btn-dl-bundle').addEventListener('click', () => {
+    const project = getActiveProject();
+    const entry = pickPreviewEntry(project, getActiveFile());
+    if (entry.mode !== 'html') {
+      showToast('Tidak ada file HTML di proyek ini untuk digabung.');
+      return;
+    }
+    const bundled = buildBundledHtml(project, entry.path, { includeConsoleBridge: false });
+    triggerDownload(`${slugify(project.name)}.html`, bundled, 'text/html;charset=utf-8');
+    closeModal($('export-modal'));
+    showToast('File HTML gabungan diunduh.');
+  });
+
+  $('btn-dl-json').addEventListener('click', () => {
+    const project = getActiveProject();
+    triggerDownload(`${slugify(project.name)}-backup.json`, JSON.stringify(project, null, 2), 'application/json');
+    closeModal($('export-modal'));
+    showToast('Cadangan proyek JSON diunduh.');
+  });
+
+  // Settings actions
+  settingTheme.addEventListener('change', (e) => {
+    updateSettings({ theme: e.target.value });
+    runLivePreview(false);
+  });
+  $('btn-font-dec').addEventListener('click', () => updateSettings({ fontSize: Math.max(11, settings.fontSize - 1) }));
+  $('btn-font-inc').addEventListener('click', () => updateSettings({ fontSize: Math.min(22, settings.fontSize + 1) }));
+  settingWrap.addEventListener('change', (e) => updateSettings({ wordWrap: e.target.checked }));
+  settingAutoClose.addEventListener('change', (e) => updateSettings({ autoClose: e.target.checked }));
+  settingSymbolBar.addEventListener('change', (e) => updateSettings({ symbolBar: e.target.checked }));
+
+  // Console postMessage from preview iframe
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || data.source !== 'codingtanpapc-console') return;
+    consoleLogs.push({
+      type: data.type || 'log',
+      message: data.message || '',
+      time: Date.now()
+    });
+    if (consoleLogs.length > 250) consoleLogs.shift();
+    if (data.type === 'error' && activeDock !== 'console') {
+      unreadConsoleErrors++;
+    }
+    renderConsole();
+  });
+
+  // Global keyboard shortcuts (VS Code style)
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (document.querySelector('.modal-backdrop:not(.hidden)')) {
+        closeAllModals();
+        return;
+      }
+      if (!findBar.classList.contains('hidden')) {
+        closeFindBar();
+        return;
+      }
+      if (isTabletOrSmaller() && sidebarOpen) {
+        setSidebarOpen(false);
+      }
+      return;
+    }
+
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+
+    if (e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      openPalette(e.shiftKey ? '>' : '');
+    } else if (e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      setSidebarOpen(!sidebarOpen);
+    } else if (e.key === '`') {
+      e.preventDefault();
+      if (isMobileViewport()) setMobileView(mobileView === 'terminal' ? 'editor' : 'terminal');
+      else setDockOpen(!dockOpen);
+    } else if (e.key.toLowerCase() === 'f' && e.shiftKey) {
+      e.preventDefault();
+      setSidebarOpen(true);
+      setSidebarPanel('search');
+    } else if (e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      openFindBar();
+    } else if (e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      persistNow();
+      showToast('Semua perubahan disimpan.');
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      runActiveTarget();
+    } else if (e.shiftKey && e.altKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      formatActiveFile();
+    }
+  });
+
+  // Drag resizers
+  setupHorizontalDrag($('sidebar-resizer'), (e) => {
+    const nextW = Math.max(190, Math.min(420, e.clientX - 48));
+    sidebar.style.width = `${nextW}px`;
+  });
+
+  setupHorizontalDrag(previewResizer, (e) => {
+    const rect = $('editor-and-preview').getBoundingClientRect();
+    const nextW = Math.max(260, Math.min(rect.width - 280, rect.right - e.clientX));
+    previewPane.style.width = `${nextW}px`;
+  });
+
+  let draggingDock = false;
+  panelResizer.addEventListener('pointerdown', (e) => {
+    if (isMobileViewport()) return;
+    draggingDock = true;
+    panelResizer.classList.add('dragging');
+    panelResizer.setPointerCapture(e.pointerId);
+    previewIframe.style.pointerEvents = 'none';
+  });
+  panelResizer.addEventListener('pointermove', (e) => {
+    if (!draggingDock) return;
+    const rect = $('editor-column').getBoundingClientRect();
+    const nextH = Math.max(130, Math.min(rect.height - 160, rect.bottom - e.clientY));
+    bottomPanel.style.height = `${nextH}px`;
+  });
+  const endDockDrag = () => {
+    if (!draggingDock) return;
+    draggingDock = false;
+    panelResizer.classList.remove('dragging');
+    previewIframe.style.pointerEvents = '';
+  };
+  panelResizer.addEventListener('pointerup', endDockDrag);
+  panelResizer.addEventListener('pointercancel', endDockDrag);
+
+  window.addEventListener('resize', () => {
+    if (!isMobileViewport() && mobileView !== 'editor') {
+      mobileView = 'editor';
+    }
+    syncLayoutUI();
+  });
+}
+
+// =========================================================
+// Initialize
+// =========================================================
+function init() {
+  applySettings();
+  renderTemplates();
+  renderProjectsList();
+  renderFileTree();
+  renderOpenTabs();
+  loadActiveFileIntoEditor();
+  terminal.resetForProject();
+  renderConsole();
+  scheduleDiagnostics();
+  setSidebarPanel('explorer');
+  setDockTab('terminal');
+  syncLayoutUI();
+  runLivePreview(true);
+  bindEvents();
+}
+
+init();

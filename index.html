@@ -1,366 +1,659 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="light">
+<html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#f4f0e7" />
-  <title>CodingTanpaPC — Live HTML, CSS &amp; JS Studio</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f4f0e7' stroke='%23d8d0c3' stroke-width='2'/%3E%3Cpath d='M22 22L12 32l10 10M42 22l10 10-10 10M35 16l-6 32' stroke='%23a34832' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#171613" />
+  <title>CodingTanpaPC | Studio Kode Multi-File &amp; Terminal di Browser</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23171613' stroke='%236a6356' stroke-width='2'/%3E%3Cpath d='M22 22L12 32l10 10M42 22l10 10-10 10M35 16l-6 32' stroke='%23e88468' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,600;1,500;1,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Editorial Masthead Topbar -->
-    <header class="topbar masthead">
+  <div class="app-shell" id="app-shell">
+    <!-- Top Workbench Bar -->
+    <header class="topbar">
       <div class="topbar-left">
-        <button id="btn-projects" class="icon-btn" title="Arsip Proyek" aria-label="Buka Arsip Proyek">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
+        <button id="btn-toggle-sidebar" class="icon-btn" type="button" aria-label="Buka atau tutup sidebar" aria-expanded="true" title="Toggle Sidebar (Ctrl+B)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <line x1="9" y1="4" x2="9" y2="20"></line>
           </svg>
         </button>
 
         <div class="brand">
-          <span class="wordmark">coding<span>tanpaPC</span><sup>®</sup></span>
+          <h1 class="wordmark">coding<span>tanpaPC</span></h1>
           <span class="brand-sep hide-sm" aria-hidden="true">/</span>
-          <div class="brand-meta">
-            <button id="btn-rename-project" class="project-title-btn" title="Klik untuk ganti nama proyek">
-              <span id="project-name-label">Starter Studio</span>
-              <svg class="edit-icon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M12 20h9"></path>
-                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
-              </svg>
-            </button>
-            <span id="save-status" class="save-status">TERSIMPAN</span>
-          </div>
+          <button id="btn-rename-project" class="project-title-btn" type="button" title="Ganti nama proyek">
+            <span id="project-name-label">Starter Web Studio</span>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <!-- Mode Switcher (Mobile & Desktop Layout) -->
-      <div class="view-switcher" role="tablist" aria-label="Mode Tampilan">
-        <button class="view-btn active" data-view="editor" role="tab" aria-selected="true">Kode</button>
-        <button class="view-btn" data-view="split" role="tab" aria-selected="false">Split</button>
-        <button class="view-btn" data-view="preview" role="tab" aria-selected="false">
-          <span class="live-dot-mini" id="nav-live-dot"></span>Live
+      <div class="topbar-center hide-sm">
+        <button id="btn-command-palette" class="command-trigger" type="button" aria-label="Buka Command Palette dan cari file">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span id="command-trigger-label">Cari file atau perintah...</span>
+          <kbd>Ctrl+P</kbd>
         </button>
       </div>
 
       <div class="topbar-right">
-        <button id="btn-autorun" class="pill-btn active" title="Toggle Auto-Reload Live Server">
-          <span class="status-dot"></span>
-          <span class="hide-xs">AUTO</span>
+        <button id="btn-run-active" class="primary-btn" type="button" title="Jalankan file aktif atau preview (Ctrl+Enter)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+          <span id="btn-run-label">Jalankan</span>
         </button>
 
-        <button id="btn-run" class="primary-btn" title="Jalankan Kode (Ctrl+Enter)">
-          <span aria-hidden="true">↗</span>
-          <span>Run</span>
-        </button>
-
-        <button id="btn-templates" class="icon-btn" title="Template Siap Pakai" aria-label="Template">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square">
-            <rect x="3" y="3" width="7" height="7"></rect>
-            <rect x="14" y="3" width="7" height="7"></rect>
-            <rect x="14" y="14" width="7" height="7"></rect>
-            <rect x="3" y="14" width="7" height="7"></rect>
+        <button id="btn-toggle-terminal" class="icon-btn hide-xs" type="button" aria-label="Buka atau tutup Terminal" aria-pressed="true" title="Toggle Terminal (Ctrl+`)">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5"></polyline>
+            <line x1="12" y1="19" x2="20" y2="19"></line>
           </svg>
         </button>
 
-        <button id="btn-export" class="icon-btn" title="Download &amp; Ekspor HTML" aria-label="Download HTML">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4H3v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
+        <button id="btn-toggle-preview" class="icon-btn hide-xs" type="button" aria-label="Buka atau tutup Live Preview" aria-pressed="true" title="Toggle Live Preview">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <line x1="13" y1="4" x2="13" y2="20"></line>
           </svg>
         </button>
 
-        <button id="btn-settings" class="icon-btn" title="Pengaturan Editor" aria-label="Pengaturan">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"></path>
+        <button id="btn-theme-quick" class="icon-btn" type="button" aria-label="Ganti tema gelap atau terang" title="Ganti Tema">
+          <svg id="icon-theme-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="4.22" y1="4.22" x2="6.34" y2="6.34"></line>
+            <line x1="17.66" y1="17.66" x2="19.78" y2="19.78"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="6.34" y2="17.66"></line>
+            <line x1="17.66" y1="6.34" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="icon-theme-moon" class="hidden" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <button id="btn-mobile-palette" class="icon-btn show-sm-only" type="button" aria-label="Cari file atau perintah" title="Perintah">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </button>
       </div>
     </header>
 
-    <!-- Main Workspace -->
-    <main class="workspace" id="workspace" data-layout="split">
-      <!-- Editor Pane -->
-      <section class="pane editor-pane" id="editor-pane" aria-label="Editor Kode">
-        <!-- File Tabs & Quick Actions -->
-        <div class="editor-header">
-          <div class="file-tabs" role="tablist">
-            <button class="file-tab active" data-lang="html" role="tab" aria-selected="true">
-              <span class="tab-index">01</span>
-              <span class="lang-dot html"></span>
-              index.html
-            </button>
-            <button class="file-tab" data-lang="css" role="tab" aria-selected="false">
-              <span class="tab-index">02</span>
-              <span class="lang-dot css"></span>
-              style.css
-            </button>
-            <button class="file-tab" data-lang="js" role="tab" aria-selected="false">
-              <span class="tab-index">03</span>
-              <span class="lang-dot js"></span>
-              script.js
-            </button>
-          </div>
-
-          <div class="editor-actions">
-            <button id="btn-format" class="mini-btn" title="Rapikan Kode (Shift+Alt+F)">
-              <span>↳</span>
-              <span class="hide-xs">Rapikan</span>
-            </button>
-            <button id="btn-copy-code" class="mini-btn" title="Salin Kode Tab Ini">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
-                <rect x="9" y="9" width="13" height="13"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-            </button>
-          </div>
+    <!-- Main Workbench Body -->
+    <div class="workbench" id="workbench">
+      <!-- Activity Bar (Desktop & Tablet) -->
+      <nav class="activity-bar" aria-label="Navigasi ruang kerja">
+        <div class="activity-group">
+          <button class="activity-btn active" type="button" data-panel="explorer" aria-label="Explorer File" aria-pressed="true" title="Explorer (Ctrl+Shift+E)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+          </button>
+          <button class="activity-btn" type="button" data-panel="search" aria-label="Cari di Proyek" aria-pressed="false" title="Cari di Proyek (Ctrl+Shift+F)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </button>
+          <button class="activity-btn" type="button" data-panel="projects" aria-label="Daftar Proyek" aria-pressed="false" title="Arsip Proyek">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+          </button>
         </div>
 
-        <!-- Code Area with Gutter & Syntax Overlay -->
-        <div class="code-container" id="code-container">
-          <div class="line-numbers" id="line-numbers" aria-hidden="true">1</div>
-          <div class="code-stage">
-            <pre class="code-highlight" id="code-highlight" aria-hidden="true"><code id="code-highlight-inner"></code></pre>
-            <textarea
-              id="code-input"
-              class="code-input"
-              spellcheck="false"
-              autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              aria-label="Editor kode sumber"
-            ></textarea>
-          </div>
+        <div class="activity-group">
+          <button id="btn-templates" class="activity-btn" type="button" aria-label="Template Siap Pakai" title="Template Siap Pakai">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+          </button>
+          <button id="btn-export" class="activity-btn" type="button" aria-label="Ekspor dan Unduh Proyek" title="Ekspor Proyek">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </button>
+          <button id="btn-settings" class="activity-btn" type="button" aria-label="Pengaturan Editor" title="Pengaturan">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"></path>
+            </svg>
+          </button>
+        </div>
+      </nav>
+
+      <!-- Mobile/Tablet Sidebar Backdrop -->
+      <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+      <!-- Collapsible Sidebar (Explorer / Search / Projects) -->
+      <aside class="sidebar" id="sidebar" aria-label="Panel Explorer dan Proyek">
+        <!-- Mobile Quick Switcher inside Sidebar Sheet -->
+        <div class="sidebar-sheet-tabs">
+          <button class="sheet-tab active" type="button" data-panel="explorer">File</button>
+          <button class="sheet-tab" type="button" data-panel="search">Cari</button>
+          <button class="sheet-tab" type="button" data-panel="projects">Proyek</button>
+          <button id="btn-close-sidebar-mobile" class="mini-icon-btn" type="button" aria-label="Tutup panel">×</button>
         </div>
 
-        <!-- Mobile-Friendly Symbol & Snippet Toolbar -->
-        <div class="symbol-bar" id="symbol-bar" aria-label="Pintasan Simbol Coding">
-          <button type="button" class="sym-btn sym-accent" data-action="tab" title="Sisipkan Indentasi (2 Spasi)">Tab</button>
-          <button type="button" class="sym-btn" data-insert="&lt;&gt;" data-cursor="-1">&lt;&gt;</button>
-          <button type="button" class="sym-btn" data-insert="/">&sol;</button>
-          <button type="button" class="sym-btn" data-insert="=">=</button>
-          <button type="button" class="sym-btn" data-insert='""' data-cursor="-1">&quot;&quot;</button>
-          <button type="button" class="sym-btn" data-insert="{}" data-cursor="-1">{}</button>
-          <button type="button" class="sym-btn" data-insert="()" data-cursor="-1">()</button>
-          <button type="button" class="sym-btn" data-insert="[]" data-cursor="-1">[]</button>
-          <button type="button" class="sym-btn" data-insert=";">;</button>
-          <button type="button" class="sym-btn" data-insert=":">:</button>
-          <button type="button" class="sym-btn" data-insert=".">.</button>
-          <button type="button" class="sym-btn" data-insert="#">#</button>
-          <button type="button" class="sym-btn" data-insert="=>" data-cursor="0">=&gt;</button>
-          <button type="button" class="sym-btn" data-insert="${}" data-cursor="-1">${}</button>
-          <button type="button" class="sym-btn" data-insert="!" data-cursor="0">!</button>
-          <button type="button" class="sym-btn" data-insert="-" data-cursor="0">-</button>
-          <button type="button" class="sym-btn" data-insert="_" data-cursor="0">_</button>
-        </div>
-      </section>
-
-      <!-- Drag Resizer (Split View) -->
-      <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" title="Geser untuk ubah ukuran"></div>
-
-      <!-- Preview + Console Pane -->
-      <section class="pane preview-pane" id="preview-pane" aria-label="Live Server Preview">
-        <!-- Preview Browser Bar -->
-        <div class="preview-header">
-          <div class="preview-url-bar">
-            <span class="live-badge" id="live-badge">
-              <span class="live-pulse"></span>
-              LIVE
-            </span>
-            <span class="fake-url" id="preview-url">localhost:5500/index.html</span>
-          </div>
-
-          <div class="preview-controls">
-            <div class="viewport-group hide-sm" role="group" aria-label="Ukuran Layar Preview">
-              <button class="vp-btn active" data-vp="full" title="Penuh">Full</button>
-              <button class="vp-btn" data-vp="mobile" title="HP (375px)">HP</button>
-              <button class="vp-btn" data-vp="tablet" title="Tablet (768px)">Tab</button>
-            </div>
-
-            <button id="btn-reload-preview" class="mini-btn" title="Refresh Live Server">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-              </svg>
-            </button>
-
-            <button id="btn-open-tab" class="mini-btn" title="Buka Live Preview di Tab Baru">
-              <span>↗</span>
-            </button>
-
-            <button id="btn-toggle-console" class="mini-btn" title="Buka/Tutup Console">
-              <span>Console</span>
-              <span id="console-badge" class="console-badge hidden">0</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Live Iframe Container -->
-        <div class="preview-stage" id="preview-stage">
-          <div class="iframe-frame" id="iframe-frame" data-vp="full">
-            <iframe
-              id="preview-iframe"
-              title="Live Preview Output"
-              sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
-            ></iframe>
-          </div>
-        </div>
-
-        <!-- Built-in Mobile DevTools Console -->
-        <div class="console-panel collapsed" id="console-panel">
-          <div class="console-header" id="console-header-bar">
-            <div class="console-title">
-              <span class="overline-inline">CONSOLE OUTPUT</span>
-              <span class="console-hint" id="console-count">0 pesan</span>
-            </div>
-            <div class="console-actions">
-              <button id="btn-clear-console" class="mini-btn">Bersihkan</button>
-              <button id="btn-close-console" class="mini-btn" title="Tutup Console">&times;</button>
+        <!-- VIEW 1: FILE EXPLORER -->
+        <section class="sidebar-view" id="sidebar-explorer" aria-label="File Explorer">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">EXPLORER</h2>
+            <div class="sidebar-actions">
+              <button id="btn-new-file" class="mini-icon-btn" type="button" aria-label="Buat File Baru" title="Buat File Baru">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="12" y1="11" x2="12" y2="17"></line>
+                  <line x1="9" y1="14" x2="15" y2="14"></line>
+                </svg>
+              </button>
+              <button id="btn-new-folder" class="mini-icon-btn" type="button" aria-label="Buat Folder Baru" title="Buat Folder Baru">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                  <line x1="12" y1="11" x2="12" y2="17"></line>
+                  <line x1="9" y1="14" x2="15" y2="14"></line>
+                </svg>
+              </button>
+              <button id="btn-upload-files" class="mini-icon-btn" type="button" aria-label="Unggah File dari Perangkat" title="Unggah File">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+              </button>
+              <input type="file" id="upload-file-input" multiple hidden />
             </div>
           </div>
-          <div class="console-output" id="console-output">
-            <div class="console-empty">Output console.log() dan error JS akan muncul di sini.</div>
+
+          <div class="explorer-project-bar">
+            <span id="explorer-project-name" class="explorer-project-name">STARTER WEB STUDIO</span>
+            <span id="explorer-file-count" class="explorer-file-count">0 file</span>
           </div>
+
+          <div class="file-tree" id="file-tree" role="tree" aria-label="Daftar file proyek"></div>
+
+          <div class="sidebar-mobile-tools">
+            <button id="btn-mobile-templates" class="secondary-btn" type="button">Template</button>
+            <button id="btn-mobile-export" class="secondary-btn" type="button">Ekspor</button>
+            <button id="btn-mobile-settings" class="secondary-btn" type="button">Setelan</button>
+          </div>
+        </section>
+
+        <!-- VIEW 2: PROJECT SEARCH -->
+        <section class="sidebar-view hidden" id="sidebar-search" aria-label="Cari di seluruh file proyek">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">CARI DI PROYEK</h2>
+          </div>
+          <div class="search-panel-body">
+            <label for="project-search-input" class="field-label">Kata kunci pencarian</label>
+            <div class="search-input-row">
+              <input id="project-search-input" class="text-input" type="search" placeholder="Ketik teks yang dicari..." autocomplete="off" />
+              <button id="btn-search-case" class="mini-btn" type="button" aria-pressed="false" title="Cocokkan huruf besar/kecil">Aa</button>
+            </div>
+            <p id="search-summary" class="search-summary">Ketik kata kunci untuk mencari di semua file proyek.</p>
+            <div id="search-results" class="search-results"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: PROJECTS LIST -->
+        <section class="sidebar-view hidden" id="sidebar-projects" aria-label="Daftar Proyek">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">PROYEK SAYA</h2>
+            <button id="btn-new-project" class="mini-btn" type="button">+ Baru</button>
+          </div>
+          <div class="projects-panel-body">
+            <div class="project-list" id="project-list"></div>
+            <div class="projects-footer">
+              <button id="btn-import-json" class="secondary-btn full-width" type="button">Import Cadangan (.json)</button>
+              <input type="file" id="import-file-input" accept=".json,application/json" hidden />
+              <p class="storage-note">Semua file tersimpan otomatis di browser perangkat ini.</p>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Drag Resizer: Sidebar -->
+      <div class="v-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Ubah lebar sidebar"></div>
+
+      <!-- Center & Right Main Workspace -->
+      <main class="main-area" id="main-area">
+        <div class="editor-and-preview" id="editor-and-preview">
+          <!-- Editor + Bottom Panel Column -->
+          <section class="editor-column" id="editor-column" aria-label="Area Editor Kode dan Terminal">
+            <!-- Open File Tabs -->
+            <div class="tabs-bar" id="tabs-bar">
+              <div class="tabs-scroll" id="open-tabs" role="tablist" aria-label="Tab file terbuka"></div>
+              <div class="tabs-actions">
+                <button id="btn-find-toggle" class="mini-icon-btn" type="button" aria-label="Cari dan Ganti di file ini" title="Cari & Ganti (Ctrl+F)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                </button>
+                <button id="btn-format" class="mini-btn" type="button" title="Rapikan Kode (Shift+Alt+F)">Rapikan</button>
+                <button id="btn-copy-code" class="mini-icon-btn" type="button" aria-label="Salin isi file aktif" title="Salin Kode">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="1"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Breadcrumbs Bar -->
+            <div class="breadcrumb-bar" id="breadcrumb-bar">
+              <span id="breadcrumb-path" class="breadcrumb-path">index.html</span>
+              <span id="save-status" class="save-status">Tersimpan</span>
+            </div>
+
+            <!-- In-File Find & Replace Bar -->
+            <div class="find-bar hidden" id="find-bar" role="region" aria-label="Cari dan ganti teks">
+              <div class="find-row">
+                <label for="find-input" class="sr-only">Cari teks</label>
+                <input id="find-input" class="text-input compact" type="text" placeholder="Cari di file ini..." autocomplete="off" />
+                <span id="find-count" class="find-count">0 hasil</span>
+                <button id="btn-find-prev" class="mini-btn" type="button" aria-label="Hasil sebelumnya">Prev</button>
+                <button id="btn-find-next" class="mini-btn" type="button" aria-label="Hasil berikutnya">Next</button>
+                <button id="btn-find-close" class="mini-icon-btn" type="button" aria-label="Tutup panel cari">×</button>
+              </div>
+              <div class="find-row">
+                <label for="replace-input" class="sr-only">Ganti dengan</label>
+                <input id="replace-input" class="text-input compact" type="text" placeholder="Ganti dengan..." autocomplete="off" />
+                <button id="btn-replace-one" class="mini-btn" type="button">Ganti</button>
+                <button id="btn-replace-all" class="mini-btn" type="button">Ganti Semua</button>
+              </div>
+            </div>
+
+            <!-- Code Editor Surface -->
+            <div class="editor-surface" id="editor-surface">
+              <!-- Empty State (when all tabs closed) -->
+              <div class="editor-empty hidden" id="editor-empty">
+                <h2>Belum ada file terbuka</h2>
+                <p>Pilih file dari Explorer atau buat file baru untuk mulai menulis kode.</p>
+                <div class="empty-actions">
+                  <button id="btn-empty-new-file" class="primary-btn" type="button">+ Buat File Baru</button>
+                  <button id="btn-empty-open-explorer" class="secondary-btn" type="button">Buka Explorer</button>
+                </div>
+              </div>
+
+              <div class="code-container" id="code-container">
+                <div class="line-numbers" id="line-numbers" aria-hidden="true">1</div>
+                <div class="code-stage">
+                  <pre class="code-highlight" id="code-highlight" aria-hidden="true"><code id="code-highlight-inner"></code></pre>
+                  <textarea
+                    id="code-input"
+                    class="code-input"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    autocorrect="off"
+                    aria-label="Editor kode sumber"
+                  ></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile-Friendly Symbol & Quick Keys Bar -->
+            <div class="symbol-bar" id="symbol-bar" role="toolbar" aria-label="Pintasan simbol coding">
+              <button type="button" class="sym-btn sym-accent" data-action="tab">Tab</button>
+              <button type="button" class="sym-btn" data-insert="&lt;&gt;" data-cursor="-1">&lt;&gt;</button>
+              <button type="button" class="sym-btn" data-insert="/">/</button>
+              <button type="button" class="sym-btn" data-insert="=">=</button>
+              <button type="button" class="sym-btn" data-insert='""' data-cursor="-1">&quot;&quot;</button>
+              <button type="button" class="sym-btn" data-insert="{}" data-cursor="-1">{}</button>
+              <button type="button" class="sym-btn" data-insert="()" data-cursor="-1">()</button>
+              <button type="button" class="sym-btn" data-insert="[]" data-cursor="-1">[]</button>
+              <button type="button" class="sym-btn" data-insert=";">;</button>
+              <button type="button" class="sym-btn" data-insert=":">:</button>
+              <button type="button" class="sym-btn" data-insert=".">.</button>
+              <button type="button" class="sym-btn" data-insert="=>">=&gt;</button>
+              <button type="button" class="sym-btn" data-insert="${}" data-cursor="-1">${}</button>
+              <button type="button" class="sym-btn" data-insert="#">#</button>
+              <button type="button" class="sym-btn" data-insert="_">_</button>
+              <button type="button" class="sym-btn" data-action="comment">//</button>
+            </div>
+
+            <!-- Horizontal Resizer for Bottom Dock -->
+            <div class="h-resizer" id="panel-resizer" role="separator" aria-orientation="horizontal" aria-label="Ubah tinggi panel bawah"></div>
+
+            <!-- Bottom Workbench Dock (Terminal / Console / Problems) -->
+            <section class="bottom-panel" id="bottom-panel" aria-label="Panel Terminal, Console, dan Masalah">
+              <div class="panel-header">
+                <div class="panel-tabs" role="tablist" aria-label="Tab panel bawah">
+                  <button class="panel-tab active" type="button" role="tab" aria-selected="true" data-dock="terminal">Terminal</button>
+                  <button class="panel-tab" type="button" role="tab" aria-selected="false" data-dock="console">
+                    Console <span id="console-badge" class="count-badge hidden">0</span>
+                  </button>
+                  <button class="panel-tab" type="button" role="tab" aria-selected="false" data-dock="problems">
+                    Masalah <span id="problems-badge" class="count-badge hidden">0</span>
+                  </button>
+                </div>
+
+                <div class="panel-actions">
+                  <span id="terminal-running-indicator" class="running-indicator hidden">Menjalankan...</span>
+                  <button id="btn-clear-dock" class="mini-btn" type="button">Bersihkan</button>
+                  <button id="btn-close-dock" class="mini-icon-btn hide-xs" type="button" aria-label="Tutup panel bawah" title="Tutup Panel">×</button>
+                </div>
+              </div>
+
+              <!-- DOCK 1: INTERACTIVE TERMINAL -->
+              <div class="dock-view" id="dock-terminal">
+                <div class="terminal-output" id="terminal-output" role="log" aria-live="polite" aria-label="Output terminal"></div>
+                <div class="terminal-shortcuts" id="terminal-shortcuts" aria-label="Pintasan perintah terminal">
+                  <button type="button" class="term-chip" data-cmd="ls">ls</button>
+                  <button type="button" class="term-chip" data-cmd="tree">tree</button>
+                  <button type="button" class="term-chip" data-fill="node ">node</button>
+                  <button type="button" class="term-chip" data-fill="python ">python</button>
+                  <button type="button" class="term-chip" data-fill="touch ">touch</button>
+                  <button type="button" class="term-chip" data-fill="mkdir ">mkdir</button>
+                  <button type="button" class="term-chip" data-cmd="help">help</button>
+                  <button type="button" class="term-chip" data-action="hist-up">Prev</button>
+                  <button type="button" class="term-chip" data-action="tab-complete">Tab</button>
+                </div>
+                <form class="terminal-form" id="terminal-form">
+                  <label for="terminal-input" class="terminal-prompt" id="terminal-prompt">~/starter-web-studio $</label>
+                  <input
+                    id="terminal-input"
+                    class="terminal-input"
+                    type="text"
+                    placeholder="Ketik perintah (mis. ls, touch app.py, node js/info.js, help)..."
+                    autocomplete="off"
+                    autocapitalize="off"
+                    autocorrect="off"
+                    spellcheck="false"
+                  />
+                  <button type="submit" class="mini-btn term-enter-btn">Kirim</button>
+                </form>
+              </div>
+
+              <!-- DOCK 2: BROWSER CONSOLE -->
+              <div class="dock-view hidden" id="dock-console">
+                <div class="console-output" id="console-output" role="log" aria-live="polite">
+                  <div class="dock-empty">Belum ada output console dari Live Preview. Klik Jalankan atau panggil console.log().</div>
+                </div>
+                <form class="terminal-form" id="console-eval-form">
+                  <label for="console-eval-input" class="terminal-prompt">JS &gt;</label>
+                  <input
+                    id="console-eval-input"
+                    class="terminal-input"
+                    type="text"
+                    placeholder="Evaluasi ekspresi JS di konteks Live Preview..."
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                  />
+                  <button type="submit" class="mini-btn term-enter-btn">Eval</button>
+                </form>
+              </div>
+
+              <!-- DOCK 3: PROBLEMS -->
+              <div class="dock-view hidden" id="dock-problems">
+                <div class="problems-list" id="problems-list"></div>
+              </div>
+            </section>
+          </section>
+
+          <!-- Drag Resizer: Preview -->
+          <div class="v-resizer" id="preview-resizer" role="separator" aria-orientation="vertical" aria-label="Ubah lebar preview"></div>
+
+          <!-- Live Preview Pane -->
+          <section class="preview-pane" id="preview-pane" aria-label="Live Preview">
+            <div class="preview-header">
+              <div class="preview-address">
+                <span class="preview-status-dot" id="preview-status-dot" aria-hidden="true"></span>
+                <span id="preview-entry-label" class="preview-entry-label">index.html</span>
+              </div>
+
+              <div class="preview-controls">
+                <button id="btn-autorun" class="mini-btn active" type="button" aria-pressed="true" title="Otomatis muat ulang saat mengetik">Auto</button>
+                <div class="viewport-group hide-sm" role="group" aria-label="Ukuran tampilan preview">
+                  <button class="vp-btn active" type="button" data-vp="full">Full</button>
+                  <button class="vp-btn" type="button" data-vp="mobile">HP</button>
+                  <button class="vp-btn" type="button" data-vp="tablet">Tab</button>
+                </div>
+                <button id="btn-reload-preview" class="mini-icon-btn" type="button" aria-label="Muat ulang Live Preview" title="Muat Ulang">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                  </svg>
+                </button>
+                <button id="btn-open-tab" class="mini-btn" type="button" title="Buka Preview di Tab Baru">Tab Baru</button>
+              </div>
+            </div>
+
+            <div class="preview-stage" id="preview-stage">
+              <div class="iframe-frame" id="iframe-frame" data-vp="full">
+                <iframe
+                  id="preview-iframe"
+                  title="Hasil Live Preview"
+                  width="100%"
+                  height="100%"
+                  sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
+                ></iframe>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
-    </main>
+      </main>
+    </div>
+
+    <!-- Desktop/Tablet Status Bar -->
+    <footer class="statusbar" aria-label="Status editor">
+      <div class="status-left">
+        <button id="status-problems-btn" class="status-item" type="button" title="Lihat Masalah">
+          <span id="status-problems-text">0 masalah</span>
+        </button>
+        <button id="status-terminal-btn" class="status-item" type="button" title="Buka atau tutup Terminal">
+          Terminal
+        </button>
+      </div>
+      <div class="status-right">
+        <span id="status-cursor" class="status-item static">Ln 1, Col 1</span>
+        <span id="status-lang" class="status-item static">HTML</span>
+        <span id="status-encoding" class="status-item static hide-sm">UTF-8</span>
+      </div>
+    </footer>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Navigasi utama mobile">
+      <button class="mobile-nav-btn" type="button" data-mobile-view="files" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span>File</span>
+      </button>
+      <button class="mobile-nav-btn active" type="button" data-mobile-view="editor" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span>Kode</span>
+      </button>
+      <button class="mobile-nav-btn" type="button" data-mobile-view="terminal" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
+        <span>Terminal</span>
+      </button>
+      <button class="mobile-nav-btn" type="button" data-mobile-view="preview" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+          <line x1="8" y1="21" x2="16" y2="21"></line>
+          <line x1="12" y1="17" x2="12" y2="21"></line>
+        </svg>
+        <span>Live</span>
+      </button>
+    </nav>
   </div>
 
-  <!-- Projects Sidebar Drawer -->
-  <div class="overlay hidden" id="drawer-overlay"></div>
-  <aside class="drawer" id="projects-drawer" aria-hidden="true">
-    <div class="drawer-header">
-      <div>
-        <p class="overline">THE ARCHIVE</p>
-        <h2>Arsip <em>Proyek.</em></h2>
+  <!-- MODAL: Command Palette / Quick Open -->
+  <div class="modal-backdrop hidden" id="palette-modal" role="dialog" aria-modal="true" aria-labelledby="palette-title">
+    <div class="modal-card modal-palette">
+      <div class="palette-head">
+        <label for="palette-input" id="palette-title" class="sr-only">Cari file atau jalankan perintah</label>
+        <input id="palette-input" class="palette-input" type="text" placeholder="Ketik nama file atau awali > untuk perintah..." autocomplete="off" />
+        <button class="mini-icon-btn modal-close" type="button" data-close="palette-modal" aria-label="Tutup Command Palette">×</button>
       </div>
-      <button id="btn-close-drawer" class="close-button" aria-label="Tutup">&times;</button>
+      <div class="palette-list" id="palette-list" role="listbox"></div>
     </div>
-    <div class="drawer-actions">
-      <button id="btn-new-project" class="primary-btn full-width">+ Buat Proyek Baru</button>
-    </div>
-    <div class="project-list" id="project-list"></div>
-    <div class="drawer-footer">
-      <button id="btn-import-json" class="secondary-btn full-width">↳ Import Proyek (.json)</button>
-      <input type="file" id="import-file-input" accept=".json,application/json" hidden />
-      <p class="storage-note">Semua kode otomatis tersimpan di arsip browser perangkatmu.</p>
-    </div>
-  </aside>
+  </div>
 
-  <!-- Templates Modal -->
+  <!-- MODAL: Input Dialog (New File / New Folder / Rename) -->
+  <div class="modal-backdrop hidden" id="input-modal" role="dialog" aria-modal="true" aria-labelledby="input-modal-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="input-modal-title">Buat File Baru</h2>
+        <button class="mini-icon-btn modal-close" type="button" data-close="input-modal" aria-label="Tutup dialog">×</button>
+      </div>
+      <form id="input-modal-form" class="modal-form">
+        <label for="input-modal-field" id="input-modal-label" class="field-label">Nama path file</label>
+        <input id="input-modal-field" class="text-input" type="text" required autocomplete="off" />
+        <p id="input-modal-hint" class="field-hint">Contoh: components/navbar.js, main.py, atau notes.md</p>
+        <p id="input-modal-error" class="field-error hidden" role="alert"></p>
+        <div class="modal-footer-actions">
+          <button class="secondary-btn modal-close" type="button" data-close="input-modal">Batal</button>
+          <button id="input-modal-submit" class="primary-btn" type="submit">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Confirm Dialog (Delete File/Folder/Project) -->
+  <div class="modal-backdrop hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="confirm-modal-title">Konfirmasi Hapus</h2>
+        <button class="mini-icon-btn modal-close" type="button" data-close="confirm-modal" aria-label="Tutup konfirmasi">×</button>
+      </div>
+      <p id="confirm-modal-desc" class="modal-desc"></p>
+      <div class="modal-footer-actions">
+        <button class="secondary-btn modal-close" type="button" data-close="confirm-modal">Batal</button>
+        <button id="confirm-modal-ok" class="danger-btn" type="button">Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Templates -->
   <div class="modal-backdrop hidden" id="templates-modal" role="dialog" aria-modal="true" aria-labelledby="templates-title">
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <p class="overline">STARTER EDITIONS</p>
-          <h2 id="templates-title">Pilih <em>Template.</em></h2>
+          <p class="overline">STARTER PROYEK</p>
+          <h2 id="templates-title">Pilih <em>Template</em></h2>
         </div>
-        <button class="close-button modal-close" data-close="templates-modal" aria-label="Tutup">&times;</button>
+        <button class="mini-icon-btn modal-close" type="button" data-close="templates-modal" aria-label="Tutup daftar template">×</button>
       </div>
-      <p class="modal-subtitle">Mulai cepat dengan template siap jalan. Akan membuat proyek baru supaya kodemu yang sekarang tetap aman.</p>
+      <p class="modal-desc">Template akan dibuat sebagai proyek baru sehingga pekerjaanmu yang sekarang tetap aman.</p>
       <div class="template-grid" id="template-grid"></div>
     </div>
   </div>
 
-  <!-- Export Modal -->
+  <!-- MODAL: Export -->
   <div class="modal-backdrop hidden" id="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
         <div>
-          <p class="overline">DOWNLOAD &amp; ARCHIVE</p>
-          <h2 id="export-title">Ekspor <em>Proyek.</em></h2>
+          <p class="overline">UNDUH &amp; CADANGAN</p>
+          <h2 id="export-title">Ekspor <em>Proyek</em></h2>
         </div>
-        <button class="close-button modal-close" data-close="export-modal" aria-label="Tutup">&times;</button>
+        <button class="mini-icon-btn modal-close" type="button" data-close="export-modal" aria-label="Tutup menu ekspor">×</button>
       </div>
       <div class="export-options">
-        <button id="btn-dl-bundle" class="export-item">
-          <strong>↓ Download 1 File HTML Lengkap</strong>
-          <span>HTML, CSS, dan JS digabung jadi satu file <code>.html</code> siap buka di mana saja.</span>
+        <button id="btn-dl-active" class="export-item" type="button">
+          <strong>Unduh File Aktif</strong>
+          <span id="export-active-desc">Simpan file yang sedang dibuka ke penyimpanan perangkat.</span>
         </button>
-        <button id="btn-dl-separate" class="export-item">
-          <strong>↓ Download File Terpisah</strong>
-          <span>Unduh <code>index.html</code>, <code>style.css</code>, dan <code>script.js</code> masing-masing.</span>
+        <button id="btn-dl-bundle" class="export-item" type="button">
+          <strong>Unduh 1 File HTML Gabungan</strong>
+          <span>Menggabungkan HTML beserta CSS dan JS lokal yang tertaut menjadi satu file .html.</span>
         </button>
-        <button id="btn-dl-json" class="export-item">
-          <strong>↓ Backup Proyek (.json)</strong>
-          <span>Simpan cadangan untuk di-import ulang di perangkat lain.</span>
+        <button id="btn-dl-json" class="export-item" type="button">
+          <strong>Cadangkan Seluruh Proyek (.json)</strong>
+          <span>Simpan semua file dan folder agar bisa di-import kembali kapan saja.</span>
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Settings Modal -->
+  <!-- MODAL: Settings -->
   <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
         <div>
-          <p class="overline">PREFERENCES</p>
-          <h2 id="settings-title">Setelan <em>Editor.</em></h2>
+          <p class="overline">PREFERENSI</p>
+          <h2 id="settings-title">Setelan <em>Editor</em></h2>
         </div>
-        <button class="close-button modal-close" data-close="settings-modal" aria-label="Tutup">&times;</button>
+        <button class="mini-icon-btn modal-close" type="button" data-close="settings-modal" aria-label="Tutup pengaturan">×</button>
       </div>
       <div class="settings-list">
         <div class="setting-row">
           <div>
-            <strong>Tema Tampilan</strong>
-            <small>Pilih mode kertas hangat atau tinta gelap</small>
+            <label for="setting-theme" class="setting-label">Tema Tampilan</label>
+            <small>Mode gelap tinta atau kertas hangat</small>
           </div>
           <select id="setting-theme" class="select-input">
-            <option value="light">Kertas (Editorial)</option>
             <option value="dark">Gelap (Tinta)</option>
+            <option value="light">Terang (Kertas)</option>
           </select>
         </div>
 
         <div class="setting-row">
           <div>
-            <strong>Ukuran Font Kode</strong>
+            <span class="setting-label">Ukuran Font Kode</span>
             <small><span id="font-size-value">14</span>px</small>
           </div>
           <div class="stepper">
-            <button id="btn-font-dec" class="mini-btn" type="button">A-</button>
-            <button id="btn-font-inc" class="mini-btn" type="button">A+</button>
+            <button id="btn-font-dec" class="mini-btn" type="button" aria-label="Perkecil font">A-</button>
+            <button id="btn-font-inc" class="mini-btn" type="button" aria-label="Perbesar font">A+</button>
           </div>
         </div>
 
         <div class="setting-row">
           <div>
-            <strong>Word Wrap</strong>
+            <label for="setting-wrap" class="setting-label">Word Wrap</label>
             <small>Bungkus baris panjang otomatis</small>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="setting-wrap" checked />
-            <span class="slider"></span>
-          </label>
+          <input type="checkbox" id="setting-wrap" class="toggle-check" />
         </div>
 
         <div class="setting-row">
           <div>
-            <strong>Auto-Close Kurung &amp; Kutip</strong>
-            <small>Otomatis tutup (), {}, [], ""</small>
+            <label for="setting-autoclose" class="setting-label">Auto-Close Kurung &amp; Kutip</label>
+            <small>Otomatis melengkapi (), {}, [], ""</small>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="setting-autoclose" checked />
-            <span class="slider"></span>
-          </label>
+          <input type="checkbox" id="setting-autoclose" class="toggle-check" checked />
         </div>
 
         <div class="setting-row">
           <div>
-            <strong>Bar Pintasan Simbol</strong>
-            <small>Sangat membantu saat ngoding di HP</small>
+            <label for="setting-symbolbar" class="setting-label">Bar Pintasan Simbol</label>
+            <small>Tombol cepat simbol untuk layar sentuh</small>
           </div>
-          <label class="switch">
-            <input type="checkbox" id="setting-symbolbar" checked />
-            <span class="slider"></span>
-          </label>
+          <input type="checkbox" id="setting-symbolbar" class="toggle-check" checked />
         </div>
       </div>
     </div>

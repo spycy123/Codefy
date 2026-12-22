@@ -1,23 +1,42 @@
 export const TEMPLATES = [
   {
-    id: 'starter',
-    badge: 'Rekomendasi',
-    name: 'Starter Studio',
-    description: 'Halaman interaktif pertama dengan tombol counter dan output console.',
-    html: `<main class="card">
-  <span class="badge">LIVE SERVER · NO. 001</span>
-  <h1>Halo dari <em>CodingTanpaPC.</em></h1>
-  <p>Edit kode HTML, CSS, atau JavaScript di editor dan lihat hasilnya langsung di sini—tanpa perlu laptop.</p>
+    id: 'starter-web',
+    badge: 'Multi-File',
+    name: 'Starter Web Studio',
+    description: 'Struktur proyek web lengkap dengan folder css, js, data JSON, dan README.',
+    defaultFile: 'index.html',
+    folders: ['css', 'js', 'data'],
+    files: {
+      'index.html': `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Starter Studio</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="card">
+    <p class="kicker">CODINGTANPAPC STUDIO</p>
+    <h1>Halo dari <em>Browser HP.</em></h1>
+    <p class="desc">
+      Buat file baru di panel Explorer, edit HTML/CSS/JS, lalu coba ketik
+      <code>ls</code> atau <code>node js/info.js</code> di Terminal bawah.
+    </p>
 
-  <div class="counter-box">
-    <button id="btn-minus" aria-label="Kurangi">−</button>
-    <span id="count">0</span>
-    <button id="btn-plus" aria-label="Tambah">+</button>
-  </div>
+    <div class="counter-box">
+      <button id="btn-minus" type="button" aria-label="Kurangi">-</button>
+      <span id="count">0</span>
+      <button id="btn-plus" type="button" aria-label="Tambah">+</button>
+    </div>
 
-  <button id="btn-greet" class="action-btn">↗ Uji Console.log()</button>
-</main>`,
-    css: `* {
+    <button id="btn-greet" type="button" class="action-btn">Kirim Pesan ke Console</button>
+  </main>
+
+  <script src="js/main.js"></script>
+</body>
+</html>`,
+      'css/style.css': `* {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -29,46 +48,51 @@ body {
   place-items: center;
   padding: 20px;
   font-family: system-ui, -apple-system, sans-serif;
-  background: #f4f0e7;
-  color: #292820;
+  background: #f5f1e8;
+  color: #24221c;
 }
 
 .card {
   width: 100%;
-  max-width: 390px;
-  background: #faf7f1;
-  border: 1px solid #d8d0c3;
-  padding: 32px 26px;
+  max-width: 400px;
+  background: #faf8f2;
+  border: 1px solid #d4cbbd;
+  padding: 28px 24px;
   text-align: center;
 }
 
-.badge {
-  display: inline-block;
-  font-size: 9px;
+.kicker {
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 1.5px;
-  color: #a34832;
-  margin-bottom: 14px;
+  letter-spacing: 1.4px;
+  color: #9c3822;
+  margin-bottom: 12px;
 }
 
 h1 {
   font-family: Georgia, serif;
-  font-size: 1.85rem;
-  font-weight: 500;
-  line-height: 1.15;
+  font-size: 1.8rem;
+  font-weight: 600;
+  line-height: 1.2;
   margin-bottom: 12px;
 }
 
 h1 em {
-  color: #a34832;
+  color: #9c3822;
   font-style: italic;
 }
 
-p {
-  font-size: 0.88rem;
-  line-height: 1.65;
-  color: #69665c;
-  margin-bottom: 24px;
+.desc {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: #595449;
+  margin-bottom: 22px;
+}
+
+.desc code {
+  background: #e9e2d4;
+  padding: 2px 5px;
+  font-size: 0.85em;
 }
 
 .counter-box {
@@ -78,23 +102,23 @@ p {
   gap: 20px;
   padding: 16px 0;
   margin-bottom: 20px;
-  border-top: 1px solid #d8d0c3;
-  border-bottom: 1px solid #d8d0c3;
+  border-top: 1px solid #d4cbbd;
+  border-bottom: 1px solid #d4cbbd;
 }
 
 .counter-box button {
-  width: 42px;
-  height: 42px;
-  border: 1px solid #d8d0c3;
-  background: #f4f0e7;
-  color: #292820;
-  font-size: 1.3rem;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #8b8374;
+  background: #f5f1e8;
+  color: #24221c;
+  font-size: 1.25rem;
   cursor: pointer;
 }
 
 .counter-box button:hover {
-  border-color: #a34832;
-  color: #a34832;
+  border-color: #9c3822;
+  color: #9c3822;
 }
 
 #count {
@@ -106,20 +130,21 @@ p {
 
 .action-btn {
   width: 100%;
+  min-height: 44px;
   padding: 12px;
-  border: 1px solid #292820;
-  background: #292820;
-  color: #f4f0e7;
+  border: 1px solid #24221c;
+  background: #24221c;
+  color: #f5f1e8;
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   cursor: pointer;
 }
 
 .action-btn:hover {
-  background: #a34832;
-  border-color: #a34832;
+  background: #9c3822;
+  border-color: #9c3822;
 }`,
-    js: `let count = 0;
+      'js/main.js': `let count = 0;
 
 const countEl = document.getElementById('count');
 const btnPlus = document.getElementById('btn-plus');
@@ -143,76 +168,175 @@ btnMinus.addEventListener('click', () => {
 });
 
 btnGreet.addEventListener('click', () => {
-  console.log('Halo! Buka panel Console untuk melihat pesan ini.');
-  btnGreet.textContent = '✓ Terkirim ke Console';
+  console.log('Halo! Output ini muncul di tab Console.');
+  btnGreet.textContent = 'Terkirim ke Console';
   setTimeout(() => {
-    btnGreet.textContent = '↗ Uji Console.log()';
-  }, 1500);
+    btnGreet.textContent = 'Kirim Pesan ke Console';
+  }, 1400);
 });
 
-console.log('CodingTanpaPC Live Server siap digunakan!');`
+console.log('Live Preview siap dipakai.');`,
+      'js/info.js': `// Jalankan file ini di Terminal dengan perintah: node js/info.js
+const config = JSON.parse(fs.readFileSync('data/config.json'));
+
+console.log('Nama proyek:', config.nama);
+console.log('Versi:', config.versi);
+console.log('File di folder js:', fs.readdirSync('js').join(', '));
+`,
+      'data/config.json': `{
+  "nama": "Starter Web Studio",
+  "versi": "1.0.0",
+  "bahasa": ["HTML", "CSS", "JavaScript", "JSON"]
+}`,
+      'README.md': `# Starter Web Studio
+
+Proyek starter multi-file untuk belajar membuat web langsung dari HP.
+
+## Struktur Folder
+- \`index.html\` halaman utama
+- \`css/style.css\` tampilan halaman
+- \`js/main.js\` interaksi browser
+- \`js/info.js\` contoh skrip yang bisa dijalankan lewat \`node js/info.js\` di Terminal
+- \`data/config.json\` contoh file data JSON
+
+## Perintah Terminal yang Bisa Dicoba
+\`\`\`bash
+ls
+tree
+cat data/config.json
+node js/info.js
+\`\`\`
+`
+    }
   },
   {
-    id: 'blank',
-    badge: 'Minimalis',
-    name: 'Proyek Kosong',
-    description: 'Mulai dari nol dengan struktur dasar HTML, CSS, dan JS.',
-    html: `<div class="container">
-  <h1>Halo Dunia!</h1>
-  <p>Mulai tulis kode kamu di sini.</p>
-</div>`,
-    css: `body {
-  font-family: system-ui, sans-serif;
-  margin: 0;
-  padding: 24px;
-  background: #ffffff;
-  color: #111827;
+    id: 'js-terminal',
+    badge: 'JavaScript',
+    name: 'Latihan JS & Terminal',
+    description: 'Belajar logika JavaScript, baca file JSON, dan jalankan langsung dengan perintah node.',
+    defaultFile: 'index.js',
+    folders: ['data'],
+    files: {
+      'index.js': `// Jalankan di Terminal: node index.js
+const raw = fs.readFileSync('data/nilai.json');
+const daftar = JSON.parse(raw);
+
+let total = 0;
+for (const item of daftar) {
+  total += item.skor;
+  const status = item.skor >= 75 ? 'Lulus' : 'Remedial';
+  console.log(\`\${item.nama}: \${item.skor} (\${status})\`);
 }
 
-.container {
-  max-width: 600px;
-  margin: 0 auto;
-}`,
-    js: `// Tulis kode JavaScript kamu di sini
-console.log('Siap ngoding!');`
+const rata = (total / daftar.length).toFixed(1);
+console.log('---');
+console.log('Rata-rata kelas:', rata);
+`,
+      'data/nilai.json': `[
+  { "nama": "Andi", "skor": 88 },
+  { "nama": "Budi", "skor": 72 },
+  { "nama": "Citra", "skor": 95 },
+  { "nama": "Dina", "skor": 81 }
+]`,
+      'README.md': `# Latihan JavaScript & Terminal
+
+Buka panel **Terminal** lalu jalankan:
+
+\`\`\`bash
+node index.js
+\`\`\`
+
+Kamu juga bisa mengecek JSON dengan perintah \`json data/nilai.json\`.
+`
+    }
+  },
+  {
+    id: 'python-starter',
+    badge: 'Python',
+    name: 'Latihan Python Dasar',
+    description: 'Tulis dan jalankan kode Python 3 langsung di Terminal (membutuhkan koneksi saat muat pertama).',
+    defaultFile: 'main.py',
+    folders: [],
+    files: {
+      'main.py': `# Jalankan di Terminal dengan perintah: python main.py
+
+def hitung_persegi_panjang(panjang, lebar):
+    luas = panjang * lebar
+    keliling = 2 * (panjang + lebar)
+    return luas, keliling
+
+p, l = 12, 5
+luas, keliling = hitung_persegi_panjang(p, l)
+
+print("Halo dari Python di browser!")
+print(f"Ukuran: {p} x {l}")
+print(f"Luas: {luas}")
+print(f"Keliling: {keliling}")
+`,
+      'README.md': `# Latihan Python Dasar
+
+Buka panel **Terminal** dan ketik:
+
+\`\`\`bash
+python main.py
+\`\`\`
+
+Runtime Python (Pyodide WebAssembly) akan diunduh sekali saat perintah \`python\` pertama kali dijalankan.
+`
+    }
   },
   {
     id: 'calculator',
-    badge: 'Interaktif',
+    badge: 'Web App',
     name: 'Kalkulator Mobile',
-    description: 'Kalkulator modern responsif yang nyaman dipakai di layar HP.',
-    html: `<div class="calc">
-  <div class="display">
-    <div class="expr" id="expr"></div>
-    <div class="result" id="result">0</div>
+    description: 'Kalkulator responsif untuk belajar event click dan DOM JavaScript.',
+    defaultFile: 'index.html',
+    folders: [],
+    files: {
+      'index.html': `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kalkulator Mobile</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="calc">
+    <div class="display">
+      <div class="expr" id="expr"></div>
+      <div class="result" id="result">0</div>
+    </div>
+    <div class="keys">
+      <button class="fn" type="button" data-val="C">C</button>
+      <button class="fn" type="button" data-val="DEL">Hps</button>
+      <button class="op" type="button" data-val="%">%</button>
+      <button class="op" type="button" data-val="/">/</button>
+
+      <button type="button" data-val="7">7</button>
+      <button type="button" data-val="8">8</button>
+      <button type="button" data-val="9">9</button>
+      <button class="op" type="button" data-val="*">x</button>
+
+      <button type="button" data-val="4">4</button>
+      <button type="button" data-val="5">5</button>
+      <button type="button" data-val="6">6</button>
+      <button class="op" type="button" data-val="-">-</button>
+
+      <button type="button" data-val="1">1</button>
+      <button type="button" data-val="2">2</button>
+      <button type="button" data-val="3">3</button>
+      <button class="op" type="button" data-val="+">+</button>
+
+      <button class="zero" type="button" data-val="0">0</button>
+      <button type="button" data-val=".">.</button>
+      <button class="eq" type="button" data-val="=">=</button>
+    </div>
   </div>
-  <div class="keys">
-    <button class="fn" data-val="C">C</button>
-    <button class="fn" data-val="DEL">⌫</button>
-    <button class="op" data-val="%">%</button>
-    <button class="op" data-val="/">÷</button>
-
-    <button data-val="7">7</button>
-    <button data-val="8">8</button>
-    <button data-val="9">9</button>
-    <button class="op" data-val="*">×</button>
-
-    <button data-val="4">4</button>
-    <button data-val="5">5</button>
-    <button data-val="6">6</button>
-    <button class="op" data-val="-">−</button>
-
-    <button data-val="1">1</button>
-    <button data-val="2">2</button>
-    <button data-val="3">3</button>
-    <button class="op" data-val="+">+</button>
-
-    <button class="zero" data-val="0">0</button>
-    <button data-val=".">.</button>
-    <button class="eq" data-val="=">=</button>
-  </div>
-</div>`,
-    css: `* {
+  <script src="app.js"></script>
+</body>
+</html>`,
+      'style.css': `* {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -223,34 +347,34 @@ body {
   display: grid;
   place-items: center;
   padding: 16px;
-  background: #090d16;
+  background: #171613;
   font-family: system-ui, sans-serif;
 }
 
 .calc {
   width: 100%;
   max-width: 320px;
-  background: #131b2e;
-  border-radius: 24px;
+  background: #22201b;
+  border: 1px solid #3d382f;
+  border-radius: 12px;
   padding: 18px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
 }
 
 .display {
   text-align: right;
-  padding: 16px 10px 20px;
-  color: #fff;
+  padding: 16px 8px 20px;
+  color: #efeae0;
 }
 
 .expr {
   min-height: 22px;
   font-size: 14px;
-  color: #94a3b8;
+  color: #a8a090;
   word-break: break-all;
 }
 
 .result {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 700;
   margin-top: 4px;
   word-break: break-all;
@@ -259,29 +383,29 @@ body {
 .keys {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 
 button {
-  height: 56px;
-  border: none;
-  border-radius: 14px;
-  background: #1e293b;
-  color: #f8fafc;
-  font-size: 20px;
+  height: 54px;
+  border: 1px solid #3d382f;
+  border-radius: 8px;
+  background: #2c2923;
+  color: #efeae0;
+  font-size: 18px;
   font-weight: 600;
   cursor: pointer;
 }
 
 button:active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 
-.fn { background: #334155; color: #cbd5e1; }
-.op { background: #0284c7; color: #fff; }
-.eq { background: #22c55e; color: #052e16; }
+.fn { background: #3a362e; color: #d6cfc2; }
+.op { background: #334a59; color: #f0f6fa; }
+.eq { background: #e88468; color: #171613; border-color: #e88468; }
 .zero { grid-column: span 2; }`,
-    js: `const exprEl = document.getElementById('expr');
+      'app.js': `const exprEl = document.getElementById('expr');
 const resultEl = document.getElementById('result');
 let expression = '';
 
@@ -321,43 +445,68 @@ document.querySelectorAll('button').forEach((btn) => {
     resultEl.textContent = expression;
   });
 });`
+    }
   },
   {
     id: 'todo',
-    badge: 'Aplikasi',
+    badge: 'Web App',
     name: 'Daftar Tugas (To-Do)',
-    description: 'Aplikasi catatan tugas harian dengan simpan otomatis.',
-    html: `<div class="app">
-  <h1>Daftar Tugas</h1>
-  <form id="todo-form" class="input-row">
-    <input id="todo-input" type="text" placeholder="Tulis tugas baru..." required />
-    <button type="submit">Tambah</button>
-  </form>
-  <ul id="todo-list" class="list"></ul>
-</div>`,
-    css: `* { box-sizing: border-box; }
+    description: 'Aplikasi daftar tugas harian yang tersimpan otomatis di browser.',
+    defaultFile: 'index.html',
+    folders: [],
+    files: {
+      'index.html': `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daftar Tugas</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <h1>Daftar Tugas</h1>
+    <form id="todo-form" class="input-row">
+      <label for="todo-input" class="sr-only">Tugas baru</label>
+      <input id="todo-input" type="text" placeholder="Tulis tugas baru..." required />
+      <button type="submit">Tambah</button>
+    </form>
+    <ul id="todo-list" class="list"></ul>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>`,
+      'style.css': `* { box-sizing: border-box; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
 
 body {
   margin: 0;
   padding: 20px;
   min-height: 100vh;
-  background: #f1f5f9;
-  color: #0f172a;
+  background: #f5f1e8;
+  color: #24221c;
   font-family: system-ui, sans-serif;
 }
 
 .app {
   max-width: 440px;
   margin: 0 auto;
-  background: #fff;
+  background: #faf8f2;
   padding: 22px;
-  border-radius: 18px;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+  border: 1px solid #d4cbbd;
+  border-radius: 8px;
 }
 
 h1 {
   margin: 0 0 16px;
-  font-size: 1.4rem;
+  font-size: 1.35rem;
 }
 
 .input-row {
@@ -368,18 +517,21 @@ h1 {
 
 input {
   flex: 1;
-  padding: 11px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #8b8374;
+  border-radius: 6px;
+  background: #ffffff;
   font-size: 14px;
 }
 
 button {
+  min-height: 44px;
   padding: 0 16px;
   border: none;
-  border-radius: 10px;
-  background: #2563eb;
-  color: #fff;
+  border-radius: 6px;
+  background: #9c3822;
+  color: #ffffff;
   font-weight: 600;
   cursor: pointer;
 }
@@ -397,30 +549,35 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 11px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f5f1e8;
+  border: 1px solid #d4cbbd;
+  border-radius: 6px;
   gap: 10px;
 }
 
-.item.done span {
+.item.done .todo-toggle {
   text-decoration: line-through;
-  color: #94a3b8;
+  color: #595449;
 }
 
-.item span {
+.todo-toggle {
   flex: 1;
-  cursor: pointer;
+  text-align: left;
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-weight: 400;
 }
 
 .del-btn {
-  background: #fee2e2;
-  color: #dc2626;
+  background: #a61b1b;
+  color: #ffffff;
+  min-height: 36px;
   padding: 6px 10px;
   font-size: 12px;
 }`,
-    js: `const STORAGE_KEY = 'demo_todo_items';
+      'app.js': `const STORAGE_KEY = 'demo_todo_items_v2';
 const form = document.getElementById('todo-form');
 const input = document.getElementById('todo-input');
 const list = document.getElementById('todo-list');
@@ -428,8 +585,8 @@ const list = document.getElementById('todo-list');
 let todos = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
 if (todos.length === 0) {
   todos = [
-    { text: 'Belajar dasar HTML & CSS', done: true },
-    { text: 'Bikin proyek web pertama dari HP', done: false }
+    { text: 'Belajar struktur folder web', done: true },
+    { text: 'Coba perintah ls dan node di Terminal', done: false }
   ];
 }
 
@@ -441,14 +598,17 @@ function render() {
     const li = document.createElement('li');
     li.className = 'item' + (todo.done ? ' done' : '');
 
-    const text = document.createElement('span');
-    text.textContent = todo.text;
-    text.onclick = () => {
+    const textBtn = document.createElement('button');
+    textBtn.type = 'button';
+    textBtn.className = 'todo-toggle';
+    textBtn.textContent = todo.text;
+    textBtn.onclick = () => {
       todos[index].done = !todos[index].done;
       render();
     };
 
     const del = document.createElement('button');
+    del.type = 'button';
     del.className = 'del-btn';
     del.textContent = 'Hapus';
     del.onclick = () => {
@@ -456,7 +616,7 @@ function render() {
       render();
     };
 
-    li.append(text, del);
+    li.append(textBtn, del);
     list.appendChild(li);
   });
 }
@@ -471,88 +631,28 @@ form.addEventListener('submit', (e) => {
 });
 
 render();`
+    }
   },
   {
-    id: 'bio-link',
-    badge: 'Desain',
-    name: 'Kartu Bio / Linktree',
-    description: 'Halaman profil & tautan sosial media bergaya glassmorphism.',
-    html: `<section class="profile">
-  <div class="avatar">Z</div>
-  <h1>Zulaikha Dev</h1>
-  <p class="bio">Web Creator • Ngoding HTML, CSS &amp; JS langsung dari browser</p>
-
-  <nav class="links">
-    <a href="#" onclick="openLink('GitHub')">GitHub Portfolio</a>
-    <a href="#" onclick="openLink('Instagram')">Instagram</a>
-    <a href="#" onclick="openLink('YouTube')">Channel YouTube</a>
-    <a href="#" onclick="openLink('Kontak')">Hubungi Saya</a>
-  </nav>
-</section>`,
-    css: `* { box-sizing: border-box; margin: 0; padding: 0; }
-
-body {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  font-family: system-ui, sans-serif;
-  background: radial-gradient(circle at top, #312e81, #0f172a 70%);
-  color: #fff;
-}
-
-.profile {
-  width: 100%;
-  max-width: 360px;
-  text-align: center;
-}
-
-.avatar {
-  width: 84px;
-  height: 84px;
-  margin: 0 auto 14px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #38bdf8, #a855f7);
-  display: grid;
-  place-items: center;
-  font-size: 34px;
-  font-weight: 800;
-  box-shadow: 0 10px 30px rgba(168, 85, 247, 0.4);
-}
-
-h1 { font-size: 1.45rem; margin-bottom: 6px; }
-
-.bio {
-  font-size: 0.9rem;
-  color: #cbd5e1;
-  margin-bottom: 24px;
-}
-
-.links {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.links a {
-  display: block;
-  padding: 14px 18px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #fff;
-  text-decoration: none;
-  font-weight: 600;
-  backdrop-filter: blur(8px);
-  transition: transform 0.15s, background 0.15s;
-}
-
-.links a:hover {
-  background: rgba(255, 255, 255, 0.16);
-  transform: translateY(-2px);
-}`,
-    js: `function openLink(name) {
-  console.log('Membuka tautan:', name);
-}`
+    id: 'blank',
+    badge: 'Kosong',
+    name: 'Proyek Kosong',
+    description: 'Ruang kerja bersih dengan satu file index.html siap tambah file apa saja.',
+    defaultFile: 'index.html',
+    folders: [],
+    files: {
+      'index.html': `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Proyek Baru</title>
+</head>
+<body>
+  <h1>Mulai menulis kode di sini</h1>
+</body>
+</html>
+`
+    }
   }
 ];
