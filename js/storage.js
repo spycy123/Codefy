@@ -2,10 +2,10 @@ import { TEMPLATES } from './templates.js';
 
 const PROJECTS_KEY = '__pocketcode_projects_v1';
 const ACTIVE_KEY = '__pocketcode_active_v1';
-const SETTINGS_KEY = '__pocketcode_settings_v1';
+const SETTINGS_KEY = '__pocketcode_settings_v2';
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark',
+  theme: 'light',
   fontSize: 14,
   wordWrap: false,
   autoClose: true,

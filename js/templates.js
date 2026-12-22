@@ -5,8 +5,8 @@ export const TEMPLATES = [
     name: 'Starter Studio',
     description: 'Halaman interaktif pertama dengan tombol counter dan output console.',
     html: `<main class="card">
-  <span class="badge">Live Server Aktif</span>
-  <h1>Halo dari PocketCode!</h1>
+  <span class="badge">LIVE SERVER · NO. 001</span>
+  <h1>Halo dari <em>CodingTanpaPC.</em></h1>
   <p>Edit kode HTML, CSS, atau JavaScript di editor dan lihat hasilnya langsung di sini—tanpa perlu laptop.</p>
 
   <div class="counter-box">
@@ -15,7 +15,7 @@ export const TEMPLATES = [
     <button id="btn-plus" aria-label="Tambah">+</button>
   </div>
 
-  <button id="btn-greet" class="action-btn">Uji Console.log()</button>
+  <button id="btn-greet" class="action-btn">↗ Uji Console.log()</button>
 </main>`,
     css: `* {
   box-sizing: border-box;
@@ -29,42 +29,46 @@ body {
   place-items: center;
   padding: 20px;
   font-family: system-ui, -apple-system, sans-serif;
-  background: linear-gradient(135deg, #0f172a, #1e293b);
-  color: #f8fafc;
+  background: #f4f0e7;
+  color: #292820;
 }
 
 .card {
   width: 100%;
-  max-width: 380px;
-  background: rgba(30, 41, 59, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 20px;
-  padding: 28px 24px;
+  max-width: 390px;
+  background: #faf7f1;
+  border: 1px solid #d8d0c3;
+  padding: 32px 26px;
   text-align: center;
-  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
 }
 
 .badge {
   display: inline-block;
-  font-size: 12px;
+  font-size: 9px;
   font-weight: 700;
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.14);
-  padding: 5px 12px;
-  border-radius: 999px;
+  letter-spacing: 1.5px;
+  color: #a34832;
   margin-bottom: 14px;
 }
 
 h1 {
-  font-size: 1.5rem;
-  margin-bottom: 10px;
+  font-family: Georgia, serif;
+  font-size: 1.85rem;
+  font-weight: 500;
+  line-height: 1.15;
+  margin-bottom: 12px;
+}
+
+h1 em {
+  color: #a34832;
+  font-style: italic;
 }
 
 p {
-  font-size: 0.92rem;
-  line-height: 1.55;
-  color: #cbd5e1;
-  margin-bottom: 22px;
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: #69665c;
+  margin-bottom: 24px;
 }
 
 .counter-box {
@@ -72,40 +76,48 @@ p {
   align-items: center;
   justify-content: center;
   gap: 20px;
-  margin-bottom: 18px;
+  padding: 16px 0;
+  margin-bottom: 20px;
+  border-top: 1px solid #d8d0c3;
+  border-bottom: 1px solid #d8d0c3;
 }
 
 .counter-box button {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  border: none;
-  background: #334155;
-  color: #fff;
-  font-size: 1.4rem;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #d8d0c3;
+  background: #f4f0e7;
+  color: #292820;
+  font-size: 1.3rem;
   cursor: pointer;
 }
 
-.counter-box button:active {
-  transform: scale(0.94);
+.counter-box button:hover {
+  border-color: #a34832;
+  color: #a34832;
 }
 
 #count {
+  font-family: Georgia, serif;
   font-size: 2rem;
-  font-weight: 700;
+  font-weight: 600;
   min-width: 48px;
 }
 
 .action-btn {
   width: 100%;
   padding: 12px;
-  border-radius: 12px;
-  border: none;
-  background: #38bdf8;
-  color: #0f172a;
-  font-weight: 700;
-  font-size: 0.95rem;
+  border: 1px solid #292820;
+  background: #292820;
+  color: #f4f0e7;
+  font-weight: 600;
+  font-size: 0.88rem;
   cursor: pointer;
+}
+
+.action-btn:hover {
+  background: #a34832;
+  border-color: #a34832;
 }`,
     js: `let count = 0;
 
@@ -132,13 +144,13 @@ btnMinus.addEventListener('click', () => {
 
 btnGreet.addEventListener('click', () => {
   console.log('Halo! Buka panel Console untuk melihat pesan ini.');
-  btnGreet.textContent = 'Terkirim ke Console ✓';
+  btnGreet.textContent = '✓ Terkirim ke Console';
   setTimeout(() => {
-    btnGreet.textContent = 'Uji Console.log()';
+    btnGreet.textContent = '↗ Uji Console.log()';
   }, 1500);
 });
 
-console.log('PocketCode Live Server siap digunakan!');`
+console.log('CodingTanpaPC Live Server siap digunakan!');`
   },
   {
     id: 'blank',

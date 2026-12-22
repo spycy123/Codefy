@@ -1,23 +1,23 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="dark">
+<html lang="id" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#0d1117" />
-  <title>PocketCode — Live HTML, CSS &amp; JS Studio</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161b22'/%3E%3Cpath d='M22 22L12 32l10 10M42 22l10 10-10 10M35 16l-6 32' stroke='%2338bdf8' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#f4f0e7" />
+  <title>CodingTanpaPC — Live HTML, CSS &amp; JS Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f4f0e7' stroke='%23d8d0c3' stroke-width='2'/%3E%3Cpath d='M22 22L12 32l10 10M42 22l10 10-10 10M35 16l-6 32' stroke='%23a34832' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Header -->
-    <header class="topbar">
+    <!-- Editorial Masthead Topbar -->
+    <header class="topbar masthead">
       <div class="topbar-left">
-        <button id="btn-projects" class="icon-btn" title="Daftar Proyek" aria-label="Buka Daftar Proyek">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btn-projects" class="icon-btn" title="Arsip Proyek" aria-label="Buka Arsip Proyek">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <line x1="3" y1="6" x2="21" y2="6"></line>
             <line x1="3" y1="12" x2="21" y2="12"></line>
             <line x1="3" y1="18" x2="21" y2="18"></line>
@@ -25,16 +25,17 @@
         </button>
 
         <div class="brand">
-          <span class="brand-logo" aria-hidden="true">&lt;/&gt;</span>
+          <span class="wordmark">coding<span>tanpaPC</span><sup>®</sup></span>
+          <span class="brand-sep hide-sm" aria-hidden="true">/</span>
           <div class="brand-meta">
             <button id="btn-rename-project" class="project-title-btn" title="Klik untuk ganti nama proyek">
               <span id="project-name-label">Starter Studio</span>
-              <svg class="edit-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
+              <svg class="edit-icon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8">
                 <path d="M12 20h9"></path>
                 <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"></path>
               </svg>
             </button>
-            <span id="save-status" class="save-status">Tersimpan</span>
+            <span id="save-status" class="save-status">TERSIMPAN</span>
           </div>
         </div>
       </div>
@@ -51,35 +52,33 @@
       <div class="topbar-right">
         <button id="btn-autorun" class="pill-btn active" title="Toggle Auto-Reload Live Server">
           <span class="status-dot"></span>
-          <span class="hide-xs">Auto</span>
+          <span class="hide-xs">AUTO</span>
         </button>
 
         <button id="btn-run" class="primary-btn" title="Jalankan Kode (Ctrl+Enter)">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
-            <polygon points="6 4 20 12 6 20 6 4"></polygon>
-          </svg>
+          <span aria-hidden="true">↗</span>
           <span>Run</span>
         </button>
 
         <button id="btn-templates" class="icon-btn" title="Template Siap Pakai" aria-label="Template">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="7" height="7" rx="1"></rect>
-            <rect x="14" y="3" width="7" height="7" rx="1"></rect>
-            <rect x="14" y="14" width="7" height="7" rx="1"></rect>
-            <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="14" y="14" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
           </svg>
         </button>
 
         <button id="btn-export" class="icon-btn" title="Download &amp; Ekspor HTML" aria-label="Download HTML">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4H3v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
         </button>
 
         <button id="btn-settings" class="icon-btn" title="Pengaturan Editor" aria-label="Pengaturan">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"></path>
           </svg>
@@ -95,29 +94,30 @@
         <div class="editor-header">
           <div class="file-tabs" role="tablist">
             <button class="file-tab active" data-lang="html" role="tab" aria-selected="true">
-              <span class="lang-dot html"></span>index.html
+              <span class="tab-index">01</span>
+              <span class="lang-dot html"></span>
+              index.html
             </button>
             <button class="file-tab" data-lang="css" role="tab" aria-selected="false">
-              <span class="lang-dot css"></span>style.css
+              <span class="tab-index">02</span>
+              <span class="lang-dot css"></span>
+              style.css
             </button>
             <button class="file-tab" data-lang="js" role="tab" aria-selected="false">
-              <span class="lang-dot js"></span>script.js
+              <span class="tab-index">03</span>
+              <span class="lang-dot js"></span>
+              script.js
             </button>
           </div>
 
           <div class="editor-actions">
             <button id="btn-format" class="mini-btn" title="Rapikan Kode (Shift+Alt+F)">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="21" y1="10" x2="7" y2="10"></line>
-                <line x1="21" y1="6" x2="3" y2="6"></line>
-                <line x1="21" y1="14" x2="3" y2="14"></line>
-                <line x1="21" y1="18" x2="7" y2="18"></line>
-              </svg>
+              <span>↳</span>
               <span class="hide-xs">Rapikan</span>
             </button>
             <button id="btn-copy-code" class="mini-btn" title="Salin Kode Tab Ini">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="9" y="9" width="13" height="13"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
             </button>
@@ -186,18 +186,14 @@
             </div>
 
             <button id="btn-reload-preview" class="mini-btn" title="Refresh Live Server">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="23 4 23 10 17 10"></polyline>
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
               </svg>
             </button>
 
             <button id="btn-open-tab" class="mini-btn" title="Buka Live Preview di Tab Baru">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                <polyline points="15 3 21 3 21 9"></polyline>
-                <line x1="10" y1="14" x2="21" y2="3"></line>
-              </svg>
+              <span>↗</span>
             </button>
 
             <button id="btn-toggle-console" class="mini-btn" title="Buka/Tutup Console">
@@ -222,7 +218,7 @@
         <div class="console-panel collapsed" id="console-panel">
           <div class="console-header" id="console-header-bar">
             <div class="console-title">
-              <span>Console</span>
+              <span class="overline-inline">CONSOLE OUTPUT</span>
               <span class="console-hint" id="console-count">0 pesan</span>
             </div>
             <div class="console-actions">
@@ -242,17 +238,20 @@
   <div class="overlay hidden" id="drawer-overlay"></div>
   <aside class="drawer" id="projects-drawer" aria-hidden="true">
     <div class="drawer-header">
-      <h2>Proyek Saya</h2>
-      <button id="btn-close-drawer" class="icon-btn" aria-label="Tutup">&times;</button>
+      <div>
+        <p class="overline">THE ARCHIVE</p>
+        <h2>Arsip <em>Proyek.</em></h2>
+      </div>
+      <button id="btn-close-drawer" class="close-button" aria-label="Tutup">&times;</button>
     </div>
     <div class="drawer-actions">
       <button id="btn-new-project" class="primary-btn full-width">+ Buat Proyek Baru</button>
     </div>
     <div class="project-list" id="project-list"></div>
     <div class="drawer-footer">
-      <button id="btn-import-json" class="secondary-btn full-width">Import Proyek (.json)</button>
+      <button id="btn-import-json" class="secondary-btn full-width">↳ Import Proyek (.json)</button>
       <input type="file" id="import-file-input" accept=".json,application/json" hidden />
-      <p class="storage-note">Semua kode otomatis tersimpan di browser perangkatmu.</p>
+      <p class="storage-note">Semua kode otomatis tersimpan di arsip browser perangkatmu.</p>
     </div>
   </aside>
 
@@ -260,8 +259,11 @@
   <div class="modal-backdrop hidden" id="templates-modal" role="dialog" aria-modal="true" aria-labelledby="templates-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="templates-title">Pilih Template Proyek</h2>
-        <button class="icon-btn modal-close" data-close="templates-modal" aria-label="Tutup">&times;</button>
+        <div>
+          <p class="overline">STARTER EDITIONS</p>
+          <h2 id="templates-title">Pilih <em>Template.</em></h2>
+        </div>
+        <button class="close-button modal-close" data-close="templates-modal" aria-label="Tutup">&times;</button>
       </div>
       <p class="modal-subtitle">Mulai cepat dengan template siap jalan. Akan membuat proyek baru supaya kodemu yang sekarang tetap aman.</p>
       <div class="template-grid" id="template-grid"></div>
@@ -272,20 +274,23 @@
   <div class="modal-backdrop hidden" id="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
-        <h2 id="export-title">Download &amp; Ekspor</h2>
-        <button class="icon-btn modal-close" data-close="export-modal" aria-label="Tutup">&times;</button>
+        <div>
+          <p class="overline">DOWNLOAD &amp; ARCHIVE</p>
+          <h2 id="export-title">Ekspor <em>Proyek.</em></h2>
+        </div>
+        <button class="close-button modal-close" data-close="export-modal" aria-label="Tutup">&times;</button>
       </div>
       <div class="export-options">
         <button id="btn-dl-bundle" class="export-item">
-          <strong>Download 1 File HTML Lengkap</strong>
+          <strong>↓ Download 1 File HTML Lengkap</strong>
           <span>HTML, CSS, dan JS digabung jadi satu file <code>.html</code> siap buka di mana saja.</span>
         </button>
         <button id="btn-dl-separate" class="export-item">
-          <strong>Download File Terpisah</strong>
+          <strong>↓ Download File Terpisah</strong>
           <span>Unduh <code>index.html</code>, <code>style.css</code>, dan <code>script.js</code> masing-masing.</span>
         </button>
         <button id="btn-dl-json" class="export-item">
-          <strong>Backup Proyek (.json)</strong>
+          <strong>↓ Backup Proyek (.json)</strong>
           <span>Simpan cadangan untuk di-import ulang di perangkat lain.</span>
         </button>
       </div>
@@ -296,18 +301,21 @@
   <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
-        <h2 id="settings-title">Pengaturan Editor</h2>
-        <button class="icon-btn modal-close" data-close="settings-modal" aria-label="Tutup">&times;</button>
+        <div>
+          <p class="overline">PREFERENCES</p>
+          <h2 id="settings-title">Setelan <em>Editor.</em></h2>
+        </div>
+        <button class="close-button modal-close" data-close="settings-modal" aria-label="Tutup">&times;</button>
       </div>
       <div class="settings-list">
         <div class="setting-row">
           <div>
             <strong>Tema Tampilan</strong>
-            <small>Pilih mode gelap atau terang</small>
+            <small>Pilih mode kertas hangat atau tinta gelap</small>
           </div>
           <select id="setting-theme" class="select-input">
-            <option value="dark">Gelap (Dark)</option>
-            <option value="light">Terang (Light)</option>
+            <option value="light">Kertas (Editorial)</option>
+            <option value="dark">Gelap (Tinta)</option>
           </select>
         </div>
 

@@ -121,7 +121,7 @@ function applySettings() {
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', settings.theme === 'dark' ? '#0d1117' : '#ffffff');
+    metaTheme.setAttribute('content', settings.theme === 'dark' ? '#191814' : '#f4f0e7');
   }
 
   codeContainer.classList.toggle('word-wrap', settings.wordWrap);
@@ -207,11 +207,11 @@ function handleCodeChange() {
   updateLineNumbers(value);
   syncScroll();
 
-  saveStatus.textContent = 'Menyimpan...';
+  saveStatus.textContent = 'MENYIMPAN...';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveProjects(projects);
-    saveStatus.textContent = 'Tersimpan';
+    saveStatus.textContent = 'TERSIMPAN';
   }, 300);
 
   if (settings.autoRun) {
@@ -920,7 +920,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     saveProjects(projects);
     runPreview({ clearConsole: true });
-    saveStatus.textContent = 'Tersimpan';
+    saveStatus.textContent = 'TERSIMPAN';
     showToast('Proyek disimpan & dijalankan');
   } else if (e.shiftKey && e.altKey && e.key.toLowerCase() === 'f') {
     e.preventDefault();
