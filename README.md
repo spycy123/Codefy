@@ -46,3 +46,11 @@ Repo ini sudah menyertakan `vercel.json` (untuk Vercel) dan `_headers` (untuk Cl
 1. Buat proyek gratis di Supabase.
 2. Buka **SQL Editor** di dashboard Supabase, salin isi file `supabase-schema.sql`, lalu jalankan.
 3. Di Codefy, klik ikon **Cloud**, buka bagian **Konfigurasi Proyek Supabase**, masukkan **Project URL** dan **Anon Key**, lalu daftar atau masuk dengan email.
+
+## Dokumentasi Lengkap
+
+Panduan lebih rinci tersedia di folder [`docs/`](docs/README.md):
+- [Cara Menjalankan & Deploy](docs/cara-menjalankan.md)
+- [Panduan Fitur & Terminal](docs/panduan-fitur.md)
+- [Panduan GitHub & Cloud Sync](docs/github-dan-cloud.md)
+- [Arsitektur & Struktur Proyek](docs/arsitektur.md)
