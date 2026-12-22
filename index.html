@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#171613" />
-  <title>CodingTanpaPC | Studio Kode Multi-File &amp; Terminal di Browser</title>
+  <meta name="description" content="Codefy adalah studio kode multi-file dengan terminal interaktif, Python, SQLite, dan integrasi GitHub langsung di browser." />
+  <title>Codefy | Studio Kode Multi-File &amp; Terminal di Browser</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%23171613' stroke='%236a6356' stroke-width='2'/%3E%3Cpath d='M22 22L12 32l10 10M42 22l10 10-10 10M35 16l-6 32' stroke='%23e88468' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -24,7 +26,7 @@
         </button>
 
         <div class="brand">
-          <h1 class="wordmark">coding<span>tanpaPC</span></h1>
+          <h1 class="wordmark">code<span>fy</span></h1>
           <span class="brand-sep hide-sm" aria-hidden="true">/</span>
           <button id="btn-rename-project" class="project-title-btn" type="button" title="Ganti nama proyek">
             <span id="project-name-label">Starter Web Studio</span>
@@ -53,6 +55,12 @@
             <polygon points="6 4 20 12 6 20 6 4"></polygon>
           </svg>
           <span id="btn-run-label">Jalankan</span>
+        </button>
+
+        <button id="btn-cloud-top" class="icon-btn hide-xs" type="button" aria-label="Bagikan Tautan dan Sinkronisasi Cloud" title="Bagikan & Cloud Sync">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+          </svg>
         </button>
 
         <button id="btn-toggle-terminal" class="icon-btn hide-xs" type="button" aria-label="Buka atau tutup Terminal" aria-pressed="true" title="Toggle Terminal (Ctrl+`)">
@@ -112,6 +120,14 @@
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
           </button>
+          <button class="activity-btn" type="button" data-panel="git" aria-label="Source Control GitHub" aria-pressed="false" title="GitHub Clone & Push">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="18" r="3"></circle>
+              <circle cx="6" cy="6" r="3"></circle>
+              <path d="M6 21V9a9 9 0 0 0 9 9"></path>
+            </svg>
+            <span id="git-activity-badge" class="activity-badge hidden">0</span>
+          </button>
           <button class="activity-btn" type="button" data-panel="projects" aria-label="Daftar Proyek" aria-pressed="false" title="Arsip Proyek">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
@@ -120,6 +136,11 @@
         </div>
 
         <div class="activity-group">
+          <button id="btn-cloud-rail" class="activity-btn" type="button" aria-label="Cloud Sync dan Bagikan Proyek" title="Cloud Sync & Bagikan">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+            </svg>
+          </button>
           <button id="btn-templates" class="activity-btn" type="button" aria-label="Template Siap Pakai" title="Template Siap Pakai">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
               <rect x="3" y="3" width="7" height="7" rx="1"></rect>
@@ -147,12 +168,13 @@
       <!-- Mobile/Tablet Sidebar Backdrop -->
       <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
 
-      <!-- Collapsible Sidebar (Explorer / Search / Projects) -->
-      <aside class="sidebar" id="sidebar" aria-label="Panel Explorer dan Proyek">
+      <!-- Collapsible Sidebar (Explorer / Search / GitHub / Projects) -->
+      <aside class="sidebar" id="sidebar" aria-label="Panel Explorer, GitHub, dan Proyek">
         <!-- Mobile Quick Switcher inside Sidebar Sheet -->
         <div class="sidebar-sheet-tabs">
           <button class="sheet-tab active" type="button" data-panel="explorer">File</button>
           <button class="sheet-tab" type="button" data-panel="search">Cari</button>
+          <button class="sheet-tab" type="button" data-panel="git">GitHub</button>
           <button class="sheet-tab" type="button" data-panel="projects">Proyek</button>
           <button id="btn-close-sidebar-mobile" class="mini-icon-btn" type="button" aria-label="Tutup panel">×</button>
         </div>
@@ -196,6 +218,7 @@
           <div class="file-tree" id="file-tree" role="tree" aria-label="Daftar file proyek"></div>
 
           <div class="sidebar-mobile-tools">
+            <button id="btn-mobile-cloud" class="secondary-btn" type="button">Cloud</button>
             <button id="btn-mobile-templates" class="secondary-btn" type="button">Template</button>
             <button id="btn-mobile-export" class="secondary-btn" type="button">Ekspor</button>
             <button id="btn-mobile-settings" class="secondary-btn" type="button">Setelan</button>
@@ -218,7 +241,64 @@
           </div>
         </section>
 
-        <!-- VIEW 3: PROJECTS LIST -->
+        <!-- VIEW 3: SOURCE CONTROL (GITHUB) -->
+        <section class="sidebar-view hidden" id="sidebar-git" aria-label="Integrasi GitHub">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">GITHUB SOURCE CONTROL</h2>
+          </div>
+          <div class="git-panel-body">
+            <!-- Linked Repo Status & Commit/Push -->
+            <div class="sidebar-block" id="git-linked-block">
+              <div class="git-repo-head">
+                <span id="git-linked-repo" class="git-repo-name">Belum terhubung ke GitHub</span>
+                <span id="git-linked-branch" class="lang-tag hidden">main</span>
+              </div>
+
+              <div id="git-unlinked-actions" class="git-stack">
+                <p class="storage-note">Clone repositori di bawah atau buat repo baru untuk mulai push dari HP.</p>
+                <button id="btn-git-create-repo" class="secondary-btn full-width" type="button">Buat Repo GitHub &amp; Hubungkan</button>
+              </div>
+
+              <div id="git-commit-box" class="git-stack hidden">
+                <label for="git-commit-msg" class="field-label">Pesan Commit</label>
+                <input id="git-commit-msg" class="text-input" type="text" placeholder="contoh: tambah halaman about" autocomplete="off" />
+                <button id="btn-git-push" class="primary-btn full-width" type="button">Commit &amp; Push ke GitHub</button>
+                <div id="git-diff-list" class="git-diff-list"></div>
+              </div>
+              <p id="git-status-msg" class="git-status-msg hidden" role="status"></p>
+            </div>
+
+            <!-- Clone Any Repo -->
+            <form id="git-clone-form" class="sidebar-block git-stack">
+              <h3 class="block-heading">Clone Repositori</h3>
+              <label for="git-clone-url" class="field-label">Owner/Repo atau URL GitHub</label>
+              <input id="git-clone-url" class="text-input" type="text" placeholder="contoh: spycy123/Codefy" autocomplete="off" required />
+              <label for="git-clone-branch" class="field-label">Branch (opsional)</label>
+              <input id="git-clone-branch" class="text-input" type="text" placeholder="kosongkan untuk default branch" autocomplete="off" />
+              <button id="btn-git-clone" class="secondary-btn full-width" type="submit">Clone ke Proyek Baru</button>
+            </form>
+
+            <!-- GitHub Token Connection -->
+            <div class="sidebar-block git-stack">
+              <h3 class="block-heading">Akun GitHub (Token)</h3>
+              <p id="git-account-state" class="storage-note">Belum terhubung. Token diperlukan untuk push dan repo privat.</p>
+              <div id="git-token-form" class="git-stack">
+                <label for="git-token-input" class="field-label">Personal Access Token (scope: repo)</label>
+                <input id="git-token-input" class="text-input" type="password" placeholder="ghp_... atau github_pat_..." autocomplete="off" />
+                <button id="btn-git-connect" class="secondary-btn full-width" type="button">Hubungkan Token</button>
+              </div>
+              <div id="git-account-actions" class="git-stack hidden">
+                <div class="inline-btn-row">
+                  <button id="btn-git-list-repos" class="mini-btn" type="button">Muat Repo Saya</button>
+                  <button id="btn-git-disconnect" class="mini-btn" type="button">Putus Token</button>
+                </div>
+                <div id="git-user-repos" class="git-repo-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: PROJECTS LIST -->
         <section class="sidebar-view hidden" id="sidebar-projects" aria-label="Daftar Proyek">
           <div class="sidebar-header">
             <h2 class="sidebar-title">PROYEK SAYA</h2>
@@ -227,9 +307,10 @@
           <div class="projects-panel-body">
             <div class="project-list" id="project-list"></div>
             <div class="projects-footer">
+              <button id="btn-projects-cloud" class="secondary-btn full-width" type="button">Cloud Sync &amp; Bagikan Tautan</button>
               <button id="btn-import-json" class="secondary-btn full-width" type="button">Import Cadangan (.json)</button>
               <input type="file" id="import-file-input" accept=".json,application/json" hidden />
-              <p class="storage-note">Semua file tersimpan otomatis di browser perangkat ini.</p>
+              <p class="storage-note">Proyek lokal tersimpan otomatis di browser perangkat ini.</p>
             </div>
           </div>
         </section>
@@ -247,6 +328,18 @@
             <div class="tabs-bar" id="tabs-bar">
               <div class="tabs-scroll" id="open-tabs" role="tablist" aria-label="Tab file terbuka"></div>
               <div class="tabs-actions">
+                <button id="btn-undo" class="mini-icon-btn" type="button" aria-label="Urungkan perubahan" title="Undo (Ctrl+Z)" disabled>
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 14 4 9 9 4"></polyline>
+                    <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+                  </svg>
+                </button>
+                <button id="btn-redo" class="mini-icon-btn" type="button" aria-label="Ulangi perubahan" title="Redo (Ctrl+Y)" disabled>
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 14 20 9 15 4"></polyline>
+                    <path d="M4 20v-7a4 4 0 0 1 4-4h12"></path>
+                  </svg>
+                </button>
                 <button id="btn-find-toggle" class="mini-icon-btn" type="button" aria-label="Cari dan Ganti di file ini" title="Cari & Ganti (Ctrl+F)">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
                     <circle cx="11" cy="11" r="7"></circle>
@@ -367,8 +460,9 @@
                   <button type="button" class="term-chip" data-cmd="tree">tree</button>
                   <button type="button" class="term-chip" data-fill="node ">node</button>
                   <button type="button" class="term-chip" data-fill="python ">python</button>
-                  <button type="button" class="term-chip" data-fill="touch ">touch</button>
-                  <button type="button" class="term-chip" data-fill="mkdir ">mkdir</button>
+                  <button type="button" class="term-chip" data-fill="sql ">sql</button>
+                  <button type="button" class="term-chip" data-cmd="git status">git status</button>
+                  <button type="button" class="term-chip" data-cmd="runtime">runtime</button>
                   <button type="button" class="term-chip" data-cmd="help">help</button>
                   <button type="button" class="term-chip" data-action="hist-up">Prev</button>
                   <button type="button" class="term-chip" data-action="tab-complete">Tab</button>
@@ -379,7 +473,7 @@
                     id="terminal-input"
                     class="terminal-input"
                     type="text"
-                    placeholder="Ketik perintah (mis. ls, touch app.py, node js/info.js, help)..."
+                    placeholder="Ketik perintah (ls, node, python, sql, git status, help)..."
                     autocomplete="off"
                     autocapitalize="off"
                     autocorrect="off"
@@ -463,6 +557,9 @@
     <!-- Desktop/Tablet Status Bar -->
     <footer class="statusbar" aria-label="Status editor">
       <div class="status-left">
+        <button id="status-git-btn" class="status-item" type="button" title="Buka panel GitHub Source Control">
+          <span id="status-git-text">Lokal</span>
+        </button>
         <button id="status-problems-btn" class="status-item" type="button" title="Lihat Masalah">
           <span id="status-problems-text">0 masalah</span>
         </button>
@@ -522,7 +619,7 @@
     </div>
   </div>
 
-  <!-- MODAL: Input Dialog (New File / New Folder / Rename) -->
+  <!-- MODAL: Input Dialog (New File / New Folder / Rename / New GitHub Repo) -->
   <div class="modal-backdrop hidden" id="input-modal" role="dialog" aria-modal="true" aria-labelledby="input-modal-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
@@ -532,7 +629,7 @@
       <form id="input-modal-form" class="modal-form">
         <label for="input-modal-field" id="input-modal-label" class="field-label">Nama path file</label>
         <input id="input-modal-field" class="text-input" type="text" required autocomplete="off" />
-        <p id="input-modal-hint" class="field-hint">Contoh: components/navbar.js, main.py, atau notes.md</p>
+        <p id="input-modal-hint" class="field-hint">Contoh: components/navbar.js, main.py, queries.sql, atau notes.md</p>
         <p id="input-modal-error" class="field-error hidden" role="alert"></p>
         <div class="modal-footer-actions">
           <button class="secondary-btn modal-close" type="button" data-close="input-modal">Batal</button>
@@ -542,7 +639,7 @@
     </div>
   </div>
 
-  <!-- MODAL: Confirm Dialog (Delete File/Folder/Project) -->
+  <!-- MODAL: Confirm Dialog -->
   <div class="modal-backdrop hidden" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
@@ -553,6 +650,75 @@
       <div class="modal-footer-actions">
         <button class="secondary-btn modal-close" type="button" data-close="confirm-modal">Batal</button>
         <button id="confirm-modal-ok" class="danger-btn" type="button">Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Cloud Sync & Instant Share -->
+  <div class="modal-backdrop hidden" id="cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <p class="overline">BAGIKAN &amp; CLOUD</p>
+          <h2 id="cloud-title">Bagikan &amp; <em>Cloud Sync</em></h2>
+        </div>
+        <button class="mini-icon-btn modal-close" type="button" data-close="cloud-modal" aria-label="Tutup jendela Cloud">×</button>
+      </div>
+
+      <!-- Instant Zero-Backend URL Share -->
+      <div class="cloud-section">
+        <h3 class="block-heading">Bagikan Tautan Instan (Gratis, Tanpa Akun)</h3>
+        <p class="modal-desc">Kompres proyek aktif menjadi tautan URL yang bisa dibuka temanmu langsung di browser HP mereka.</p>
+        <div class="inline-btn-row">
+          <button id="btn-generate-share" class="primary-btn" type="button">Buat &amp; Salin Tautan Proyek</button>
+        </div>
+        <label for="share-url-output" class="sr-only">Tautan proyek yang dihasilkan</label>
+        <input id="share-url-output" class="text-input hidden" type="text" readonly />
+        <p id="share-url-msg" class="field-hint hidden" role="status"></p>
+      </div>
+
+      <!-- Supabase Cloud Sync -->
+      <div class="cloud-section">
+        <h3 class="block-heading">Sinkronisasi Cloud (Supabase Free Tier)</h3>
+        <p class="modal-desc">Simpan proyek ke akun pribadimu supaya bisa lanjut ngoding dari HP lain. Jalankan skrip <code>supabase-schema.sql</code> di SQL Editor Supabase untuk menyiapkan tabelnya.</p>
+
+        <details class="cloud-config-details" id="cloud-config-details">
+          <summary>Konfigurasi Proyek Supabase (URL &amp; Anon Key)</summary>
+          <div class="git-stack" style="margin-top: 10px;">
+            <label for="cloud-url-input" class="field-label">Supabase Project URL</label>
+            <input id="cloud-url-input" class="text-input" type="url" placeholder="https://xxxx.supabase.co" autocomplete="off" />
+            <label for="cloud-key-input" class="field-label">Supabase Anon Key</label>
+            <input id="cloud-key-input" class="text-input" type="password" placeholder="eyJhbGciOi..." autocomplete="off" />
+            <button id="btn-save-cloud-cfg" class="secondary-btn" type="button">Simpan Konfigurasi Supabase</button>
+          </div>
+        </details>
+
+        <!-- Auth Form (Logged Out) -->
+        <form id="cloud-auth-form" class="git-stack">
+          <label for="cloud-email-input" class="field-label">Email</label>
+          <input id="cloud-email-input" class="text-input" type="email" placeholder="email@contoh.com" required autocomplete="email" />
+          <label for="cloud-pass-input" class="field-label">Kata Sandi</label>
+          <input id="cloud-pass-input" class="text-input" type="password" placeholder="Minimal 6 karakter" required autocomplete="current-password" />
+          <div class="inline-btn-row">
+            <button id="btn-cloud-signin" class="primary-btn" type="submit">Masuk</button>
+            <button id="btn-cloud-signup" class="secondary-btn" type="button">Daftar Akun</button>
+          </div>
+        </form>
+
+        <!-- Logged-In Cloud Workspace -->
+        <div id="cloud-authed-box" class="git-stack hidden">
+          <div class="cloud-user-bar">
+            <span id="cloud-user-email" class="git-repo-name"></span>
+            <button id="btn-cloud-signout" class="mini-btn" type="button">Keluar</button>
+          </div>
+          <div class="inline-btn-row">
+            <button id="btn-cloud-save" class="primary-btn" type="button">Simpan Proyek Aktif ke Cloud</button>
+            <button id="btn-cloud-refresh" class="secondary-btn" type="button">Muat Daftar Cloud</button>
+          </div>
+          <div id="cloud-project-list" class="git-repo-list"></div>
+        </div>
+
+        <p id="cloud-status-msg" class="git-status-msg hidden" role="status"></p>
       </div>
     </div>
   </div>

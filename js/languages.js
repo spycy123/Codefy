@@ -13,7 +13,7 @@ const EXTENSION_MAP = {
   md: { id: 'md', label: 'Markdown', badge: 'MD', comment: '', runnable: 'markdown' },
   markdown: { id: 'md', label: 'Markdown', badge: 'MD', comment: '', runnable: 'markdown' },
   py: { id: 'py', label: 'Python', badge: 'PY', comment: '#', runnable: 'python' },
-  sql: { id: 'sql', label: 'SQL', badge: 'SQL', comment: '--', runnable: 'none' },
+  sql: { id: 'sql', label: 'SQL', badge: 'SQL', comment: '--', runnable: 'sql' },
   sh: { id: 'sh', label: 'Shell', badge: 'SH', comment: '#', runnable: 'none' },
   bash: { id: 'sh', label: 'Shell', badge: 'SH', comment: '#', runnable: 'none' },
   svg: { id: 'html', label: 'SVG', badge: 'SVG', comment: '', runnable: 'svg' },
@@ -105,7 +105,9 @@ Tulis catatan atau dokumentasi di sini.
 `;
     case 'sql':
       return `-- ${name}
-SELECT 'Halo dari SQL' AS pesan;
+CREATE TABLE catatan (id INTEGER PRIMARY KEY, judul TEXT);
+INSERT INTO catatan (judul) VALUES ('Belajar SQL dari HP');
+SELECT * FROM catatan;
 `;
     default:
       return '';

@@ -15,12 +15,16 @@ import {
 } from './vfs.js';
 import { getLanguageInfo } from './languages.js';
 import { formatCode } from './formatter.js';
+import { runSqlScript } from './sql-runner.js';
+import { isWebContainerSupported, runInWebContainer, bootWebContainer } from './webcontainer.js';
+import { computeGitChanges } from './github.js';
 
 const KNOWN_COMMANDS = [
   'help', 'clear', 'pwd', 'ls', 'cd', 'tree', 'mkdir', 'touch',
   'cat', 'head', 'tail', 'wc', 'rm', 'mv', 'cp', 'echo', 'grep',
-  'find', 'code', 'run', 'preview', 'format', 'node', 'python', 'py',
-  'json', 'history', 'date', 'whoami', 'uname'
+  'find', 'code', 'run', 'preview', 'format', 'node', 'npm', 'npx',
+  'python', 'py', 'sql', 'sqlite', 'json', 'git', 'runtime',
+  'history', 'date', 'whoami', 'uname'
 ];
 
 let pyodideInstance = null;
@@ -44,11 +48,8 @@ function tokenizeCommand(input) {
       continue;
     }
     if (quote) {
-      if (ch === quote) {
-        quote = null;
-      } else {
-        current += ch;
-      }
+      if (ch === quote) quote = null;
+      else current += ch;
       continue;
     }
     if (ch === '"' || ch === "'") {
@@ -289,8 +290,8 @@ export class TerminalController {
 
   print(text, level = 'stdout') {
     this.lines.push({ text: String(text), level });
-    if (this.lines.length > 400) {
-      this.lines = this.lines.slice(-400);
+    if (this.lines.length > 500) {
+      this.lines = this.lines.slice(-500);
     }
     this.hooks.onOutput();
   }
@@ -303,9 +304,12 @@ export class TerminalController {
   resetForProject() {
     this.cwd = '';
     const proj = this.hooks.getProject();
+    const wcNote = isWebContainerSupported()
+      ? 'WebContainer Node.js/npm tersedia.'
+      : 'Mode Ringan aktif (JS, Python, SQLite, GitHub).';
     this.lines = [
       {
-        text: `Terminal aktif di proyek "${proj?.name || 'Workspace'}". Ketik "help" untuk daftar perintah.`,
+        text: `Terminal aktif di "${proj?.name || 'Workspace'}". ${wcNote} Ketik "help" untuk daftar perintah.`,
         level: 'info'
       }
     ];
@@ -359,7 +363,6 @@ export class TerminalController {
     const tokens = tokenizeCommand(line);
     if (tokens.length === 0) return;
 
-    // Handle > or >> redirection
     let redirectMode = null;
     let redirectTarget = null;
     const redirIdx = tokens.findIndex((t) => t === '>' || t === '>>');
@@ -391,7 +394,7 @@ export class TerminalController {
       switch (cmd) {
         case 'help': {
           emit([
-            'Perintah Terminal CodingTanpaPC:',
+            'Perintah Terminal Codefy:',
             '  ls [-l] [folder]      Lihat isi folder',
             '  cd <folder>           Pindah folder (cd .. untuk naik)',
             '  pwd                   Tampilkan lokasi folder aktif',
@@ -409,11 +412,16 @@ export class TerminalController {
             '  find [kata]           Cari nama file di proyek',
             '  code <file>           Buka file di editor',
             '  format <file>         Rapikan format kode file',
-            '  run / preview         Jalankan Live Preview',
-            '  node <file.js>        Jalankan JavaScript (mendukung fs & console)',
-            '  node -e "<kode>"      Jalankan satu baris JavaScript',
-            '  python <file.py>      Jalankan Python 3 via Pyodide WebAssembly',
+            '  run / preview         Jalankan file aktif atau Live Preview',
+            '  node <file.js>        Jalankan JavaScript (fs virtual & console)',
+            '  npm / npx <args>      Jalankan npm via WebContainer (di Vercel/Cloudflare)',
+            '  python <file.py>      Jalankan Python 3 asli via Pyodide WebAssembly',
+            '  sql <file.sql>        Jalankan SQLite via sql.js WebAssembly',
+            '  sql -e "<query>"      Jalankan satu baris query SQL',
             '  json <file.json>      Validasi dan tampilkan JSON rapi',
+            '  git status            Cek perubahan file terhadap repo GitHub',
+            '  git clone <repo>      Clone repo GitHub publik ke proyek baru',
+            '  runtime               Cek status runtime browser (WebContainer/Pyodide/SQLite)',
             '  clear / history       Bersihkan layar / lihat riwayat perintah'
           ].join('\n'));
           break;
@@ -436,12 +444,23 @@ export class TerminalController {
         }
 
         case 'uname': {
-          emit('CodingTanpaPC WebShell (Browser VFS)');
+          emit('Codefy WebShell (Browser VFS + WebAssembly)');
           break;
         }
 
         case 'date': {
           emit(new Date().toLocaleString('id-ID'));
+          break;
+        }
+
+        case 'runtime': {
+          emit([
+            'Status Runtime Codefy:',
+            `  JavaScript Sandbox : Siap (Offline)`,
+            `  Python 3 (Pyodide) : ${pyodideInstance ? 'Aktif di memori' : 'Siap muat on-demand (butuh internet pertama kali)'}`,
+            `  SQLite (sql.js)    : Siap muat on-demand (WebAssembly)`,
+            `  WebContainer (npm) : ${isWebContainerSupported() ? 'Didukung (crossOriginIsolated aktif)' : 'Butuh header COOP/COEP (deploy via Vercel / Cloudflare Pages)'}`
+          ].join('\n'), 'info');
           break;
         }
 
@@ -523,8 +542,7 @@ export class TerminalController {
             return;
           }
           for (const raw of targets) {
-            const target = normalizePath(raw, this.cwd);
-            createFolder(project, target);
+            createFolder(project, normalizePath(raw, this.cwd));
           }
           this.hooks.onVfsChanged();
           emit(`Folder dibuat: ${targets.join(', ')}`, 'success');
@@ -743,6 +761,10 @@ export class TerminalController {
                 await this.runPythonFile(target);
                 break;
               }
+              if (lang.runnable === 'sql') {
+                await this.runSqlFile(target);
+                break;
+              }
               this.hooks.onOpenFile(target);
             }
           }
@@ -759,6 +781,26 @@ export class TerminalController {
           }
           const parsed = JSON.parse(readFile(project, target));
           emit(JSON.stringify(parsed, null, 2));
+          break;
+        }
+
+        case 'sql':
+        case 'sqlite': {
+          if (args.length === 0) {
+            this.print('Penggunaan: sql <file.sql> atau sql -e "SELECT 1 + 1 AS hasil;"', 'info');
+            return;
+          }
+          if (args[0] === '-e') {
+            const query = args.slice(1).join(' ');
+            if (!query) {
+              this.print('Penggunaan: sql -e "SELECT 1 + 1;"', 'error');
+              return;
+            }
+            await this.runSqlQuery(query);
+          } else {
+            const target = normalizePath(args[0], this.cwd);
+            await this.runSqlFile(target);
+          }
           break;
         }
 
@@ -781,6 +823,12 @@ export class TerminalController {
           break;
         }
 
+        case 'npm':
+        case 'npx': {
+          await this.runWebContainerCommand(cmd, args);
+          break;
+        }
+
         case 'python':
         case 'python3':
         case 'py': {
@@ -795,6 +843,38 @@ export class TerminalController {
             const target = normalizePath(args[0], this.cwd);
             await this.runPythonFile(target);
           }
+          break;
+        }
+
+        case 'git': {
+          const sub = (args[0] || '').toLowerCase();
+          if (!sub || sub === 'status') {
+            if (!project.github?.owner) {
+              emit('Proyek ini belum terhubung ke GitHub. Buka panel GitHub di sidebar kiri untuk Clone atau hubungkan repo.', 'info');
+              return;
+            }
+            const diff = computeGitChanges(project);
+            emit(`Repo: ${project.github.owner}/${project.github.repo} (branch: ${project.github.branch})`, 'info');
+            if (diff.total === 0) {
+              emit('Working tree bersih. Belum ada perubahan sejak sinkronisasi terakhir.', 'success');
+            } else {
+              diff.added.forEach((p) => emit(`  A  ${p}`, 'success'));
+              diff.modified.forEach((p) => emit(`  M  ${p}`, 'warn'));
+              diff.deleted.forEach((p) => emit(`  D  ${p}`, 'error'));
+            }
+            break;
+          }
+          if (sub === 'clone') {
+            if (!args[1]) {
+              this.print('Penggunaan: git clone <owner/repo> [branch]', 'error');
+              return;
+            }
+            if (this.hooks.onGitClone) {
+              await this.hooks.onGitClone(args[1], args[2] || '', (m) => this.print(m, 'info'));
+            }
+            break;
+          }
+          emit('Perintah git di terminal: "git status" dan "git clone <owner/repo>". Untuk Commit & Push, gunakan panel GitHub di sidebar.', 'info');
           break;
         }
 
@@ -813,6 +893,79 @@ export class TerminalController {
       }
     } catch (err) {
       this.print(`Error: ${err.message || err}`, 'error');
+    }
+  }
+
+  async runWebContainerCommand(cmd, args) {
+    const project = this.hooks.getProject();
+    if (!isWebContainerSupported()) {
+      this.print(
+        `Perintah "${cmd}" membutuhkan mode WebContainer (isolasi cross-origin COOP/COEP). Deploy proyek Codefy secara gratis ke Vercel (vercel.json sudah tersedia) atau Cloudflare Pages (_headers sudah tersedia) agar npm dan Node.js penuh aktif di browser.`,
+        'warn'
+      );
+      return;
+    }
+
+    this.isRunning = true;
+    this.hooks.onStatusChange(true);
+    try {
+      const code = await runInWebContainer(
+        cmd,
+        args,
+        project.files,
+        (msg, lvl) => this.print(msg, lvl),
+        (port, url) => {
+          this.print(`Dev server aktif di port ${port}: ${url}`, 'success');
+          if (this.hooks.onExternalPreviewUrl) {
+            this.hooks.onExternalPreviewUrl(url, `localhost:${port}`);
+          }
+        }
+      );
+      if (code === 0) this.print(`Selesai (exit code 0).`, 'success');
+      else this.print(`Proses berakhir dengan exit code ${code}.`, 'warn');
+    } catch (err) {
+      this.print(err.message || String(err), 'error');
+    } finally {
+      this.isRunning = false;
+      this.hooks.onStatusChange(false);
+    }
+  }
+
+  async bootNodeContainer() {
+    const project = this.hooks.getProject();
+    this.isRunning = true;
+    this.hooks.onStatusChange(true);
+    try {
+      await bootWebContainer(project.files, (msg, lvl) => this.print(msg, lvl));
+    } catch (err) {
+      this.print(err.message || String(err), 'warn');
+    } finally {
+      this.isRunning = false;
+      this.hooks.onStatusChange(false);
+    }
+  }
+
+  async runSqlFile(path) {
+    const project = this.hooks.getProject();
+    if (!fileExists(project, path)) {
+      this.print(`sql: file "${path}" tidak ditemukan.`, 'error');
+      return;
+    }
+    await this.runSqlQuery(readFile(project, path));
+  }
+
+  async runSqlQuery(sqlText) {
+    this.isRunning = true;
+    this.hooks.onStatusChange(true);
+    try {
+      const res = await runSqlScript(sqlText, (msg, lvl) => this.print(msg, lvl));
+      res.tables.forEach((tbl) => this.print(tbl.ascii, 'stdout'));
+      this.print(res.summary, 'success');
+    } catch (err) {
+      this.print(`SQL Error: ${err.message || err}`, 'error');
+    } finally {
+      this.isRunning = false;
+      this.hooks.onStatusChange(false);
     }
   }
 
@@ -866,7 +1019,6 @@ export class TerminalController {
     this.hooks.onStatusChange(true);
     try {
       const pyodide = await ensurePyodide((msg, lvl) => this.print(msg, lvl));
-      // Sync VFS files into /workspace in Pyodide FS
       const root = '/workspace';
       try { pyodide.FS.mkdir(root); } catch (e) {}
 
@@ -888,12 +1040,8 @@ export class TerminalController {
       const workDir = this.cwd ? `${root}/${this.cwd}` : root;
       try { pyodide.FS.chdir(workDir); } catch (e) { pyodide.FS.chdir(root); }
 
-      pyodide.setStdout({
-        batched: (str) => this.print(str, 'stdout')
-      });
-      pyodide.setStderr({
-        batched: (str) => this.print(str, 'error')
-      });
+      pyodide.setStdout({ batched: (str) => this.print(str, 'stdout') });
+      pyodide.setStderr({ batched: (str) => this.print(str, 'error') });
 
       await pyodide.runPythonAsync(code);
     } catch (err) {

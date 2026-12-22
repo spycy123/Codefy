@@ -32,6 +32,7 @@ export function createProjectFromTemplate(template, customName) {
     folders: [...(template.folders || [])],
     openTabs: template.defaultFile ? [template.defaultFile] : Object.keys(files).slice(0, 1),
     activeFile: template.defaultFile || Object.keys(files)[0] || '',
+    github: null,
     updatedAt: Date.now()
   };
   return ensureProjectVfs(project);
@@ -67,6 +68,7 @@ ${htmlBody}
     folders: [],
     openTabs: ['index.html', 'style.css', 'script.js'],
     activeFile: 'index.html',
+    github: null,
     updatedAt: oldProj.updatedAt || Date.now()
   });
 }
@@ -81,8 +83,14 @@ export function normalizeProject(proj) {
     name: proj.name || 'Proyek Tanpa Nama',
     files: proj.files && typeof proj.files === 'object' ? { ...proj.files } : {},
     folders: Array.isArray(proj.folders) ? [...proj.folders] : [],
-    openTabs: Array.isArray(proj.openTabs) ? proj.openTabs.filter((t) => proj.files && Object.prototype.hasOwnProperty.call(proj.files, t)) : [],
-    activeFile: proj.activeFile && proj.files && Object.prototype.hasOwnProperty.call(proj.files, proj.activeFile) ? proj.activeFile : '',
+    openTabs: Array.isArray(proj.openTabs)
+      ? proj.openTabs.filter((t) => proj.files && Object.prototype.hasOwnProperty.call(proj.files, t))
+      : [],
+    activeFile:
+      proj.activeFile && proj.files && Object.prototype.hasOwnProperty.call(proj.files, proj.activeFile)
+        ? proj.activeFile
+        : '',
+    github: proj.github && typeof proj.github === 'object' ? { ...proj.github } : null,
     updatedAt: proj.updatedAt || Date.now()
   });
 
@@ -106,7 +114,6 @@ export function loadProjects() {
       }
     }
 
-    // Automatic migration from v1
     const rawV1 = localStorage.getItem(PROJECTS_KEY_V1);
     if (rawV1) {
       const parsedV1 = JSON.parse(rawV1);

@@ -17,7 +17,7 @@ export const TEMPLATES = [
 </head>
 <body>
   <main class="card">
-    <p class="kicker">CODINGTANPAPC STUDIO</p>
+    <p class="kicker">CODEFY STUDIO</p>
     <h1>Halo dari <em>Browser HP.</em></h1>
     <p class="desc">
       Buat file baru di panel Explorer, edit HTML/CSS/JS, lalu coba ketik
@@ -185,12 +185,12 @@ console.log('File di folder js:', fs.readdirSync('js').join(', '));
 `,
       'data/config.json': `{
   "nama": "Starter Web Studio",
-  "versi": "1.0.0",
-  "bahasa": ["HTML", "CSS", "JavaScript", "JSON"]
+  "versi": "2.0.0",
+  "bahasa": ["HTML", "CSS", "JavaScript", "JSON", "Python", "SQL"]
 }`,
       'README.md': `# Starter Web Studio
 
-Proyek starter multi-file untuk belajar membuat web langsung dari HP.
+Proyek starter multi-file untuk belajar membuat web langsung dari HP di Codefy.
 
 ## Struktur Folder
 - \`index.html\` halaman utama
@@ -254,7 +254,7 @@ Kamu juga bisa mengecek JSON dengan perintah \`json data/nilai.json\`.
     id: 'python-starter',
     badge: 'Python',
     name: 'Latihan Python Dasar',
-    description: 'Tulis dan jalankan kode Python 3 langsung di Terminal (membutuhkan koneksi saat muat pertama).',
+    description: 'Tulis dan jalankan kode Python 3 asli di Terminal lewat Pyodide WebAssembly.',
     defaultFile: 'main.py',
     folders: [],
     files: {
@@ -282,6 +282,50 @@ python main.py
 \`\`\`
 
 Runtime Python (Pyodide WebAssembly) akan diunduh sekali saat perintah \`python\` pertama kali dijalankan.
+`
+    }
+  },
+  {
+    id: 'sql-starter',
+    badge: 'SQLite',
+    name: 'Latihan SQL & Database',
+    description: 'Belajar CREATE TABLE, INSERT, SELECT, dan agregasi SQL langsung di SQLite WebAssembly.',
+    defaultFile: 'queries.sql',
+    folders: [],
+    files: {
+      'queries.sql': `-- Klik tombol Run SQL atau ketik di Terminal: sql queries.sql
+
+CREATE TABLE mahasiswa (
+  id INTEGER PRIMARY KEY,
+  nama TEXT NOT NULL,
+  jurusan TEXT NOT NULL,
+  ipk REAL NOT NULL
+);
+
+INSERT INTO mahasiswa (nama, jurusan, ipk) VALUES
+  ('Raka Pratama', 'Informatika', 3.72),
+  ('Nadia Putri', 'Sistem Informasi', 3.85),
+  ('Bagas Saputra', 'Informatika', 3.40),
+  ('Siti Rahma', 'Sistem Informasi', 3.91);
+
+SELECT nama, jurusan, ipk
+FROM mahasiswa
+WHERE ipk >= 3.50
+ORDER BY ipk DESC;
+
+SELECT jurusan, COUNT(*) AS jumlah, ROUND(AVG(ipk), 2) AS rata_ipk
+FROM mahasiswa
+GROUP BY jurusan;
+`,
+      'README.md': `# Latihan SQL & SQLite
+
+Klik **Run SQL** di bagian atas atau jalankan di Terminal:
+
+\`\`\`bash
+sql queries.sql
+\`\`\`
+
+Hasil query akan tampil rapi dalam bentuk tabel langsung di Terminal.
 `
     }
   },

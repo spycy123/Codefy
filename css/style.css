@@ -491,6 +491,183 @@ textarea:focus-visible,
   border-color: var(--accent);
 }
 
+.activity-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* GitHub Source Control & Cloud Sections */
+.git-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sidebar-block {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+
+.sidebar-block:last-child {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+.block-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--ink);
+}
+
+.git-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.git-repo-head,
+.cloud-user-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.git-repo-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-status-msg {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--accent);
+  line-height: 1.45;
+}
+
+.git-status-msg.error {
+  color: var(--danger);
+}
+
+.git-status-msg.success {
+  color: var(--success);
+}
+
+.git-diff-list,
+.git-repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.git-diff-row,
+.git-repo-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.git-diff-row:hover,
+.git-repo-row:hover {
+  border-color: var(--accent);
+  background: var(--surface-alt);
+}
+
+.git-diff-path {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.diff-mark {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.diff-mark.added {
+  color: var(--success);
+  border: 1px solid var(--success);
+}
+
+.diff-mark.modified {
+  color: var(--warning);
+  border: 1px solid var(--warning);
+}
+
+.diff-mark.deleted {
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+
+.inline-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-section {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cloud-config-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  background: var(--bg);
+}
+
+.cloud-config-details summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* Sidebar */
 .sidebar {
   width: var(--sidebar-w);

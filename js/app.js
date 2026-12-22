@@ -19,6 +19,7 @@ import {
   setActiveProjectId,
   createProjectFromTemplate,
   normalizeProject,
+  generateId,
   loadSettings,
   saveSettings
 } from './storage.js';
@@ -27,6 +28,29 @@ import { formatCode } from './formatter.js';
 import { analyzeProject } from './diagnostics.js';
 import { buildPreviewDocument, buildBundledHtml, pickPreviewEntry } from './preview.js';
 import { TerminalController } from './terminal.js';
+import {
+  loadGithubToken,
+  saveGithubToken,
+  fetchGithubUser,
+  listUserRepos,
+  cloneGithubRepo,
+  computeGitChanges,
+  createGithubRepo,
+  commitAndPushGithub
+} from './github.js';
+import {
+  encodeProjectToShareUrl,
+  decodeProjectFromShareHash,
+  loadCloudConfig,
+  saveCloudConfig,
+  loadCloudSession,
+  cloudSignUp,
+  cloudSignIn,
+  cloudSignOut,
+  cloudSaveProject,
+  cloudListProjects,
+  cloudDeleteProject
+} from './cloud.js';
 
 // =========================================================
 // State
@@ -53,6 +77,15 @@ let problems = [];
 let searchCaseSensitive = false;
 let findMatches = [];
 let findCursor = -1;
+
+// Per-file Undo/Redo history map: { "projId::path": { stack: string[], idx: number } }
+const editHistories = new Map();
+let suppressHistoryPush = false;
+let historyCommitTimer = null;
+
+// GitHub auth state
+let githubToken = loadGithubToken();
+let githubUser = null;
 
 let autoRunTimer = null;
 let saveTimer = null;
@@ -89,6 +122,8 @@ const projectListEl = $('project-list');
 const templateGridEl = $('template-grid');
 
 const openTabsEl = $('open-tabs');
+const btnUndo = $('btn-undo');
+const btnRedo = $('btn-redo');
 const breadcrumbPathEl = $('breadcrumb-path');
 const saveStatusEl = $('save-status');
 const editorEmptyEl = $('editor-empty');
@@ -108,6 +143,40 @@ const projectSearchInput = $('project-search-input');
 const btnSearchCase = $('btn-search-case');
 const searchSummaryEl = $('search-summary');
 const searchResultsEl = $('search-results');
+
+// GitHub DOM
+const gitActivityBadge = $('git-activity-badge');
+const gitLinkedRepoEl = $('git-linked-repo');
+const gitLinkedBranchEl = $('git-linked-branch');
+const gitUnlinkedActions = $('git-unlinked-actions');
+const gitCommitBox = $('git-commit-box');
+const gitCommitMsgInput = $('git-commit-msg');
+const gitDiffListEl = $('git-diff-list');
+const gitStatusMsgEl = $('git-status-msg');
+const gitCloneForm = $('git-clone-form');
+const gitCloneUrlInput = $('git-clone-url');
+const gitCloneBranchInput = $('git-clone-branch');
+const gitAccountStateEl = $('git-account-state');
+const gitTokenForm = $('git-token-form');
+const gitTokenInput = $('git-token-input');
+const gitAccountActions = $('git-account-actions');
+const gitUserReposEl = $('git-user-repos');
+const statusGitText = $('status-git-text');
+
+// Cloud & Share DOM
+const cloudModal = $('cloud-modal');
+const shareUrlOutput = $('share-url-output');
+const shareUrlMsg = $('share-url-msg');
+const cloudConfigDetails = $('cloud-config-details');
+const cloudUrlInput = $('cloud-url-input');
+const cloudKeyInput = $('cloud-key-input');
+const cloudAuthForm = $('cloud-auth-form');
+const cloudEmailInput = $('cloud-email-input');
+const cloudPassInput = $('cloud-pass-input');
+const cloudAuthedBox = $('cloud-authed-box');
+const cloudUserEmailEl = $('cloud-user-email');
+const cloudProjectListEl = $('cloud-project-list');
+const cloudStatusMsgEl = $('cloud-status-msg');
 
 const bottomPanel = $('bottom-panel');
 const panelResizer = $('panel-resizer');
@@ -192,7 +261,7 @@ function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
 function formatTime(ts) {
@@ -222,6 +291,82 @@ function triggerDownload(filename, content, mime = 'text/plain;charset=utf-8') {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// =========================================================
+// Per-File Undo / Redo History
+// =========================================================
+function getHistoryKey(projId, filePath) {
+  return `${projId}::${filePath}`;
+}
+
+function getFileHistory(projId, filePath, initialContent = '') {
+  const key = getHistoryKey(projId, filePath);
+  if (!editHistories.has(key)) {
+    editHistories.set(key, { stack: [initialContent], idx: 0 });
+  }
+  return editHistories.get(key);
+}
+
+function pushHistorySnapshot(content) {
+  const activeFile = getActiveFile();
+  if (!activeFile || suppressHistoryPush) return;
+  const hist = getFileHistory(activeProjectId, activeFile, content);
+  if (hist.stack[hist.idx] === content) return;
+  hist.stack = hist.stack.slice(0, hist.idx + 1);
+  hist.stack.push(content);
+  if (hist.stack.length > 80) {
+    hist.stack.shift();
+  }
+  hist.idx = hist.stack.length - 1;
+  updateUndoRedoButtons();
+}
+
+function updateUndoRedoButtons() {
+  const activeFile = getActiveFile();
+  if (!activeFile) {
+    btnUndo.disabled = true;
+    btnRedo.disabled = true;
+    return;
+  }
+  const hist = getFileHistory(activeProjectId, activeFile, codeInput.value);
+  btnUndo.disabled = hist.idx <= 0;
+  btnRedo.disabled = hist.idx >= hist.stack.length - 1;
+}
+
+function performUndo() {
+  const activeFile = getActiveFile();
+  if (!activeFile) return;
+  const hist = getFileHistory(activeProjectId, activeFile, codeInput.value);
+  if (hist.idx <= 0) return;
+  hist.idx--;
+  suppressHistoryPush = true;
+  codeInput.value = hist.stack[hist.idx];
+  handleCodeChange(true);
+  suppressHistoryPush = false;
+  updateUndoRedoButtons();
+}
+
+function performRedo() {
+  const activeFile = getActiveFile();
+  if (!activeFile) return;
+  const hist = getFileHistory(activeProjectId, activeFile, codeInput.value);
+  if (hist.idx >= hist.stack.length - 1) return;
+  hist.idx++;
+  suppressHistoryPush = true;
+  codeInput.value = hist.stack[hist.idx];
+  handleCodeChange(true);
+  suppressHistoryPush = false;
+  updateUndoRedoButtons();
 }
 
 // =========================================================
@@ -259,6 +404,7 @@ const terminal = new TerminalController({
     persistNow();
     renderFileTree();
     renderOpenTabs();
+    renderGitPanel();
     if (!specificPath || specificPath === getActiveFile()) {
       loadActiveFileIntoEditor();
     }
@@ -272,6 +418,16 @@ const terminal = new TerminalController({
     } else if (!previewOpen) {
       setPreviewOpen(true);
     }
+  },
+  onExternalPreviewUrl: (url, label) => {
+    previewIframe.removeAttribute('srcdoc');
+    previewIframe.src = url;
+    previewEntryLabel.textContent = label || url;
+    if (isMobileViewport()) setMobileView('preview');
+    else setPreviewOpen(true);
+  },
+  onGitClone: async (repoInput, branch, onLog) => {
+    await executeCloneGithubRepo(repoInput, branch, onLog);
   }
 });
 
@@ -332,7 +488,6 @@ function syncLayoutUI() {
   previewResizer.classList.toggle('hidden', !previewOpen);
   btnTogglePreview.setAttribute('aria-pressed', String(previewOpen));
 
-  // Sync mobile bottom nav active states
   document.querySelectorAll('.mobile-nav-btn').forEach((btn) => {
     const view = btn.dataset.mobileView;
     const isActive = view === 'files' ? (mobile && sidebarOpen) : (mobile && !sidebarOpen && mobileView === view);
@@ -354,10 +509,13 @@ function setSidebarPanel(panel) {
 
   $('sidebar-explorer').classList.toggle('hidden', panel !== 'explorer');
   $('sidebar-search').classList.toggle('hidden', panel !== 'search');
+  $('sidebar-git').classList.toggle('hidden', panel !== 'git');
   $('sidebar-projects').classList.toggle('hidden', panel !== 'projects');
 
   if (panel === 'search') {
     setTimeout(() => projectSearchInput.focus(), 40);
+  } else if (panel === 'git') {
+    renderGitPanel();
   }
 }
 
@@ -429,6 +587,7 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     persistNow();
+    renderGitPanel();
   }, 350);
 }
 
@@ -498,12 +657,8 @@ function renderFileTree() {
         selectBtn.append(badge, name);
         selectBtn.addEventListener('click', () => {
           openFile(node.path);
-          if (isTabletOrSmaller()) {
-            setSidebarOpen(false);
-          }
-          if (isMobileViewport()) {
-            setMobileView('editor');
-          }
+          if (isTabletOrSmaller()) setSidebarOpen(false);
+          if (isMobileViewport()) setMobileView('editor');
         });
       }
 
@@ -548,6 +703,241 @@ function renderFileTree() {
   }
 
   renderNodes(tree, 0);
+}
+
+// =========================================================
+// GitHub Source Control Panel
+// =========================================================
+function setGitStatus(message, kind = 'info') {
+  if (!message) {
+    gitStatusMsgEl.classList.add('hidden');
+    gitStatusMsgEl.textContent = '';
+    return;
+  }
+  gitStatusMsgEl.textContent = message;
+  gitStatusMsgEl.className = `git-status-msg ${kind}`;
+}
+
+function renderGitPanel() {
+  const project = getActiveProject();
+  const gh = project.github;
+
+  // Token / account UI
+  if (githubToken) {
+    gitTokenForm.classList.add('hidden');
+    gitAccountActions.classList.remove('hidden');
+    gitAccountStateEl.textContent = githubUser
+      ? `Terhubung sebagai @${githubUser.login}`
+      : 'Token GitHub tersimpan dan siap dipakai.';
+  } else {
+    gitTokenForm.classList.remove('hidden');
+    gitAccountActions.classList.add('hidden');
+    gitAccountStateEl.textContent = 'Belum terhubung. Token diperlukan untuk push dan repo privat.';
+  }
+
+  // Linked repo & diff UI
+  if (gh && gh.owner && gh.repo) {
+    const diff = computeGitChanges(project);
+    gitLinkedRepoEl.textContent = `${gh.owner}/${gh.repo}`;
+    gitLinkedBranchEl.textContent = gh.branch || 'main';
+    gitLinkedBranchEl.classList.remove('hidden');
+    gitUnlinkedActions.classList.add('hidden');
+    gitCommitBox.classList.remove('hidden');
+
+    statusGitText.textContent = `${gh.repo}:${gh.branch || 'main'}${diff.total > 0 ? ` (${diff.total})` : ''}`;
+
+    if (diff.total > 0) {
+      gitActivityBadge.textContent = String(diff.total);
+      gitActivityBadge.classList.remove('hidden');
+    } else {
+      gitActivityBadge.classList.add('hidden');
+    }
+
+    gitDiffListEl.innerHTML = '';
+    if (diff.total === 0) {
+      const clean = document.createElement('p');
+      clean.className = 'storage-note';
+      clean.textContent = 'Tidak ada perubahan sejak sinkronisasi terakhir.';
+      gitDiffListEl.appendChild(clean);
+    } else {
+      const renderDiffGroup = (list, mark, cls, title) => {
+        list.forEach((p) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'git-diff-row';
+          btn.title = `${title}: ${p}`;
+
+          const pathSpan = document.createElement('span');
+          pathSpan.className = 'git-diff-path';
+          pathSpan.textContent = p;
+
+          const tag = document.createElement('span');
+          tag.className = `diff-mark ${cls}`;
+          tag.textContent = mark;
+
+          btn.append(pathSpan, tag);
+          if (cls !== 'deleted') {
+            btn.addEventListener('click', () => {
+              openFile(p);
+              if (isTabletOrSmaller()) setSidebarOpen(false);
+              if (isMobileViewport()) setMobileView('editor');
+            });
+          }
+          gitDiffListEl.appendChild(btn);
+        });
+      };
+
+      renderDiffGroup(diff.added, 'A', 'added', 'Ditambahkan');
+      renderDiffGroup(diff.modified, 'M', 'modified', 'Diubah');
+      renderDiffGroup(diff.deleted, 'D', 'deleted', 'Dihapus');
+    }
+  } else {
+    gitLinkedRepoEl.textContent = 'Belum terhubung ke GitHub';
+    gitLinkedBranchEl.classList.add('hidden');
+    gitUnlinkedActions.classList.remove('hidden');
+    gitCommitBox.classList.add('hidden');
+    gitActivityBadge.classList.add('hidden');
+    statusGitText.textContent = 'Lokal';
+  }
+}
+
+async function executeCloneGithubRepo(repoInput, branch = '', onLog = null) {
+  setGitStatus('Mengunduh repositori dari GitHub...', 'info');
+  try {
+    const cloned = await cloneGithubRepo(repoInput, branch, githubToken, (msg) => {
+      setGitStatus(msg, 'info');
+      if (onLog) onLog(msg);
+    });
+    const newProj = normalizeProject({
+      id: generateId(),
+      name: cloned.name,
+      files: cloned.files,
+      folders: cloned.folders,
+      github: cloned.github,
+      updatedAt: Date.now()
+    });
+    projects.unshift(newProj);
+    switchProject(newProj.id);
+    const note = cloned.skippedCount > 0
+      ? `Berhasil clone ${cloned.github.owner}/${cloned.github.repo} (${cloned.skippedCount} file biner/besar dilewati).`
+      : `Berhasil clone ${cloned.github.owner}/${cloned.github.repo}.`;
+    setGitStatus(note, 'success');
+    if (onLog) onLog(note);
+    showToast(`Repo ${cloned.name} siap diedit.`);
+  } catch (err) {
+    setGitStatus(err.message || 'Gagal clone repositori.', 'error');
+    if (onLog) onLog(`Error: ${err.message}`);
+  }
+}
+
+// =========================================================
+// Cloud Sync & Instant Share Modal
+// =========================================================
+function setCloudStatus(message, kind = 'info') {
+  if (!message) {
+    cloudStatusMsgEl.classList.add('hidden');
+    cloudStatusMsgEl.textContent = '';
+    return;
+  }
+  cloudStatusMsgEl.textContent = message;
+  cloudStatusMsgEl.className = `git-status-msg ${kind}`;
+}
+
+function renderCloudModalState() {
+  const cfg = loadCloudConfig();
+  cloudUrlInput.value = cfg.url;
+  cloudKeyInput.value = cfg.anonKey;
+  cloudConfigDetails.open = !cfg.url || !cfg.anonKey;
+
+  const session = loadCloudSession();
+  if (session?.user?.email) {
+    cloudAuthForm.classList.add('hidden');
+    cloudAuthedBox.classList.remove('hidden');
+    cloudUserEmailEl.textContent = session.user.email;
+  } else {
+    cloudAuthForm.classList.remove('hidden');
+    cloudAuthedBox.classList.add('hidden');
+  }
+}
+
+function openCloudModal() {
+  shareUrlOutput.classList.add('hidden');
+  shareUrlMsg.classList.add('hidden');
+  setCloudStatus('');
+  renderCloudModalState();
+  openModal(cloudModal);
+}
+
+async function refreshCloudProjectsList() {
+  setCloudStatus('Memuat proyek dari Cloud...', 'info');
+  cloudProjectListEl.innerHTML = '';
+  try {
+    const rows = await cloudListProjects();
+    if (!rows || rows.length === 0) {
+      setCloudStatus('Belum ada proyek tersimpan di Cloud. Klik "Simpan Proyek Aktif ke Cloud".', 'info');
+      return;
+    }
+    setCloudStatus(`${rows.length} proyek ditemukan di Cloud.`, 'success');
+    rows.forEach((row) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'git-repo-row';
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'project-select-btn';
+      openBtn.textContent = `${row.name} (${formatDate(row.updated_at)})`;
+      openBtn.addEventListener('click', () => {
+        const imported = normalizeProject(row.payload);
+        if (!imported) return;
+        const existingIdx = projects.findIndex((p) => p.id === imported.id);
+        if (existingIdx !== -1) projects[existingIdx] = imported;
+        else projects.unshift(imported);
+        closeModal(cloudModal);
+        switchProject(imported.id);
+        showToast(`Proyek Cloud "${imported.name}" dibuka.`);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'tree-act-btn danger';
+      delBtn.setAttribute('aria-label', `Hapus ${row.name} dari Cloud`);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', async () => {
+        try {
+          await cloudDeleteProject(row.id);
+          await refreshCloudProjectsList();
+          showToast(`"${row.name}" dihapus dari Cloud.`);
+        } catch (err) {
+          setCloudStatus(err.message, 'error');
+        }
+      });
+
+      wrap.append(openBtn, delBtn);
+      cloudProjectListEl.appendChild(wrap);
+    });
+  } catch (err) {
+    setCloudStatus(err.message || 'Gagal memuat proyek Cloud.', 'error');
+  }
+}
+
+async function checkIncomingShareHash() {
+  if (!window.location.hash.includes('#share=')) return;
+  try {
+    const shared = await decodeProjectFromShareHash(window.location.hash);
+    if (!shared) return;
+    const imported = normalizeProject({
+      ...shared,
+      id: generateId(),
+      name: `${shared.name || 'Proyek Bagikan'} (Shared)`,
+      updatedAt: Date.now()
+    });
+    projects.unshift(imported);
+    switchProject(imported.id);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    showToast(`Proyek "${shared.name}" berhasil dimuat dari tautan.`);
+  } catch (err) {
+    showToast('Tautan proyek tidak valid atau rusak.');
+  }
 }
 
 // =========================================================
@@ -640,6 +1030,8 @@ function updateRunButtonLabel() {
     btnRunLabel.textContent = 'Run JS';
   } else if (lang.runnable === 'python') {
     btnRunLabel.textContent = 'Run Python';
+  } else if (lang.runnable === 'sql') {
+    btnRunLabel.textContent = 'Run SQL';
   } else if (lang.runnable === 'json') {
     btnRunLabel.textContent = 'Cek JSON';
   } else {
@@ -658,6 +1050,7 @@ function loadActiveFileIntoEditor() {
     statusLangEl.textContent = '-';
     statusCursorEl.textContent = 'Ln 0, Col 0';
     updateRunButtonLabel();
+    updateUndoRedoButtons();
     return;
   }
 
@@ -668,12 +1061,14 @@ function loadActiveFileIntoEditor() {
   const lang = getLanguageInfo(activeFile);
 
   codeInput.value = content;
+  getFileHistory(project.id, activeFile, content);
   breadcrumbPathEl.textContent = activeFile.split('/').join(' / ');
   statusLangEl.textContent = lang.label;
 
   updateHighlightAndLines();
   updateCursorPosition();
   updateRunButtonLabel();
+  updateUndoRedoButtons();
 
   if (!findBar.classList.contains('hidden')) {
     refreshFindMatches();
@@ -724,7 +1119,7 @@ function jumpToLine(lineNumber) {
   updateCursorPosition();
 }
 
-function handleCodeChange() {
+function handleCodeChange(fromHistory = false) {
   const project = getActiveProject();
   const activeFile = getActiveFile();
   if (!activeFile) return;
@@ -736,6 +1131,12 @@ function handleCodeChange() {
   updateCursorPosition();
   scheduleSave();
   scheduleDiagnostics();
+
+  if (!fromHistory && !suppressHistoryPush) {
+    clearTimeout(historyCommitTimer);
+    const snapshot = codeInput.value;
+    historyCommitTimer = setTimeout(() => pushHistorySnapshot(snapshot), 260);
+  }
 
   if (settings.autoRun) {
     scheduleAutoPreview();
@@ -941,6 +1342,7 @@ function runLivePreview(clearConsole = false) {
 
   const doc = buildPreviewDocument(project, getActiveFile(), settings.theme);
   previewEntryLabel.textContent = doc.entryPath || 'Tidak ada HTML';
+  previewIframe.removeAttribute('src');
   previewIframe.srcdoc = doc.html;
 }
 
@@ -957,35 +1359,32 @@ async function runActiveTarget() {
   const activeFile = getActiveFile();
   const lang = getLanguageInfo(activeFile);
 
-  if (lang.runnable === 'js') {
-    if (isMobileViewport()) {
-      setMobileView('terminal');
-    } else {
-      setDockOpen(true);
-    }
+  const openTerminalPanel = () => {
+    if (isMobileViewport()) setMobileView('terminal');
+    else setDockOpen(true);
     setDockTab('terminal');
+  };
+
+  if (lang.runnable === 'js') {
+    openTerminalPanel();
     await terminal.execute(`node ${activeFile}`);
     return;
   }
 
   if (lang.runnable === 'python') {
-    if (isMobileViewport()) {
-      setMobileView('terminal');
-    } else {
-      setDockOpen(true);
-    }
-    setDockTab('terminal');
+    openTerminalPanel();
     await terminal.execute(`python ${activeFile}`);
     return;
   }
 
+  if (lang.runnable === 'sql') {
+    openTerminalPanel();
+    await terminal.execute(`sql ${activeFile}`);
+    return;
+  }
+
   if (lang.runnable === 'json') {
-    if (isMobileViewport()) {
-      setMobileView('terminal');
-    } else {
-      setDockOpen(true);
-    }
-    setDockTab('terminal');
+    openTerminalPanel();
     await terminal.execute(`json ${activeFile}`);
     return;
   }
@@ -1166,9 +1565,9 @@ function promptNewFile(prefix = '') {
   showInputDialog({
     title: 'Buat File Baru',
     label: 'Path atau nama file (mendukung folder otomatis)',
-    placeholder: 'contoh: src/app.js, main.py, style.css, notes.md',
+    placeholder: 'contoh: src/app.js, main.py, queries.sql, notes.md',
     value: prefix,
-    hint: 'Bisa buat tipe file apa saja: .html, .css, .js, .ts, .py, .json, .md, .sql, .svg, .txt.',
+    hint: 'Mendukung .html, .css, .js, .ts, .py, .sql, .json, .md, .svg, .txt, dan lainnya.',
     submitLabel: 'Buat File',
     onSubmit: (raw) => {
       const norm = normalizePath(raw);
@@ -1177,6 +1576,7 @@ function promptNewFile(prefix = '') {
       if (fileExists(project, norm)) return `File "${norm}" sudah ada.`;
       writeFile(project, norm, getStarterContentForFile(norm));
       openFile(norm);
+      renderGitPanel();
       scheduleDiagnostics();
       showToast(`File ${norm} dibuat.`);
       return null;
@@ -1226,6 +1626,7 @@ function promptRenameNode(oldPath) {
         persistNow();
         renderFileTree();
         renderOpenTabs();
+        renderGitPanel();
         loadActiveFileIntoEditor();
         scheduleDiagnostics();
         showToast(`Nama diubah menjadi ${res.to}.`);
@@ -1257,6 +1658,7 @@ function promptDeleteNode(path, type) {
       persistNow();
       renderFileTree();
       renderOpenTabs();
+      renderGitPanel();
       loadActiveFileIntoEditor();
       scheduleDiagnostics();
       showToast(`"${path}" dihapus.`);
@@ -1307,6 +1709,50 @@ function promptNewProject() {
   });
 }
 
+function promptCreateGithubRepo() {
+  if (!githubToken) {
+    setGitStatus('Hubungkan Personal Access Token GitHub di bawah terlebih dahulu.', 'error');
+    gitTokenInput.focus();
+    return;
+  }
+  const project = getActiveProject();
+  showInputDialog({
+    title: 'Buat Repo GitHub Baru',
+    label: 'Nama repositori baru di akun GitHub kamu',
+    placeholder: 'contoh: tugas-web-pertama',
+    value: slugify(project.name),
+    hint: 'Akan dibuat sebagai repositori publik baru lalu langsung dihubungkan ke proyek ini.',
+    submitLabel: 'Buat & Hubungkan',
+    onSubmit: async (raw) => {
+      const name = raw.trim();
+      if (!name) return 'Nama repositori tidak boleh kosong.';
+      try {
+        setGitStatus(`Membuat repositori "${name}" di GitHub...`, 'info');
+        const created = await createGithubRepo({
+          name,
+          description: `Dibuat dengan Codefy Studio`,
+          isPrivate: false,
+          token: githubToken
+        });
+        project.github = {
+          owner: created.owner,
+          repo: created.repo,
+          branch: created.branch,
+          baseCommitSha: '',
+          snapshot: {}
+        };
+        persistNow();
+        renderGitPanel();
+        setGitStatus(`Terhubung ke ${created.owner}/${created.repo}. Isi pesan commit lalu klik Commit & Push.`, 'success');
+        showToast(`Repo ${created.owner}/${created.repo} dibuat.`);
+        return null;
+      } catch (err) {
+        return err.message || 'Gagal membuat repositori GitHub.';
+      }
+    }
+  });
+}
+
 // =========================================================
 // Projects & Templates Rendering
 // =========================================================
@@ -1320,6 +1766,7 @@ function switchProject(projectId) {
   renderProjectsList();
   renderFileTree();
   renderOpenTabs();
+  renderGitPanel();
   loadActiveFileIntoEditor();
   renderConsole();
   terminal.resetForProject();
@@ -1378,7 +1825,8 @@ function renderProjectsList() {
     const meta = document.createElement('div');
     meta.className = 'project-item-meta';
     const count = Object.keys(proj.files || {}).length;
-    meta.textContent = `${count} file • Diubah ${formatDate(proj.updatedAt)}`;
+    const ghSuffix = proj.github?.repo ? ` • ${proj.github.repo}` : '';
+    meta.textContent = `${count} file • ${formatDate(proj.updatedAt)}${ghSuffix}`;
 
     item.append(top, meta);
     projectListEl.appendChild(item);
@@ -1426,12 +1874,15 @@ function getCommandPaletteEntries(rawQuery) {
   const commands = [
     { kind: 'cmd', label: 'Buat File Baru', meta: 'File', action: () => promptNewFile('') },
     { kind: 'cmd', label: 'Buat Folder Baru', meta: 'Folder', action: () => promptNewFolder('') },
+    { kind: 'cmd', label: 'Buka GitHub Source Control (Clone & Push)', meta: 'GitHub', action: () => { setSidebarOpen(true); setSidebarPanel('git'); } },
+    { kind: 'cmd', label: 'Bagikan Tautan & Sinkronisasi Cloud', meta: 'Cloud', action: () => openCloudModal() },
     { kind: 'cmd', label: 'Buka atau Tutup Terminal', meta: 'Ctrl+`', action: () => { if (isMobileViewport()) setMobileView('terminal'); else setDockOpen(!dockOpen); setDockTab('terminal'); } },
+    { kind: 'cmd', label: 'Nyalakan WebContainer Node.js / npm', meta: 'Runtime', action: () => { if (isMobileViewport()) setMobileView('terminal'); else setDockOpen(true); setDockTab('terminal'); terminal.bootNodeContainer(); } },
     { kind: 'cmd', label: 'Jalankan File Aktif / Preview', meta: 'Ctrl+Enter', action: () => runActiveTarget() },
     { kind: 'cmd', label: 'Rapikan Kode File Aktif', meta: 'Shift+Alt+F', action: () => formatActiveFile() },
     { kind: 'cmd', label: 'Cari & Ganti di File Ini', meta: 'Ctrl+F', action: () => openFindBar() },
     { kind: 'cmd', label: 'Cari Teks di Seluruh Proyek', meta: 'Ctrl+Shift+F', action: () => { setSidebarOpen(true); setSidebarPanel('search'); } },
-    { kind: 'cmd', label: 'Ganti Tema Gelap / Terang', meta: 'Tema', action: () => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }) },
+    { kind: 'cmd', label: 'Ganti Tema Gelap / Terang', meta: 'Tema', action: () => { updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }); runLivePreview(false); } },
     { kind: 'cmd', label: 'Pilih Template Proyek', meta: 'Template', action: () => openModal($('templates-modal')) },
     { kind: 'cmd', label: 'Ekspor & Cadangkan Proyek', meta: 'Ekspor', action: () => openExportModal() },
     { kind: 'cmd', label: 'Buka Setelan Editor', meta: 'Setelan', action: () => openModal($('settings-modal')) }
@@ -1561,6 +2012,10 @@ function bindEvents() {
   btnToggleTerminal.addEventListener('click', () => setDockOpen(!dockOpen));
   btnTogglePreview.addEventListener('click', () => setPreviewOpen(!previewOpen));
   btnRunActive.addEventListener('click', () => runActiveTarget());
+  $('btn-cloud-top').addEventListener('click', () => openCloudModal());
+  $('btn-cloud-rail').addEventListener('click', () => openCloudModal());
+  $('btn-projects-cloud').addEventListener('click', () => openCloudModal());
+  $('btn-mobile-cloud').addEventListener('click', () => { setSidebarOpen(false); openCloudModal(); });
   $('btn-rename-project').addEventListener('click', () => promptRenameProject());
   $('btn-command-palette').addEventListener('click', () => openPalette(''));
   $('btn-mobile-palette').addEventListener('click', () => openPalette(''));
@@ -1611,6 +2066,7 @@ function bindEvents() {
     }
     e.target.value = '';
     if (lastPath) openFile(lastPath);
+    renderGitPanel();
     scheduleDiagnostics();
     showToast(`${files.length} file berhasil diunggah.`);
   });
@@ -1631,6 +2087,182 @@ function bindEvents() {
     runProjectSearch();
   });
 
+  // GitHub Source Control handlers
+  gitCloneForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const repo = gitCloneUrlInput.value.trim();
+    const branch = gitCloneBranchInput.value.trim();
+    if (!repo) return;
+    await executeCloneGithubRepo(repo, branch);
+  });
+
+  $('btn-git-create-repo').addEventListener('click', () => promptCreateGithubRepo());
+
+  $('btn-git-push').addEventListener('click', async () => {
+    const msg = gitCommitMsgInput.value.trim();
+    if (!msg) {
+      setGitStatus('Isi pesan commit terlebih dahulu.', 'error');
+      gitCommitMsgInput.focus();
+      return;
+    }
+    try {
+      const res = await commitAndPushGithub(getActiveProject(), msg, githubToken, (m) => setGitStatus(m, 'info'));
+      gitCommitMsgInput.value = '';
+      persistNow();
+      renderGitPanel();
+      setGitStatus(`Berhasil push commit ${res.sha} ke GitHub.`, 'success');
+      showToast(`Commit ${res.sha} berhasil di-push.`);
+    } catch (err) {
+      setGitStatus(err.message || 'Gagal push ke GitHub.', 'error');
+    }
+  });
+
+  $('btn-git-connect').addEventListener('click', async () => {
+    const token = gitTokenInput.value.trim();
+    if (!token) {
+      setGitStatus('Tempel Personal Access Token GitHub terlebih dahulu.', 'error');
+      return;
+    }
+    setGitStatus('Memverifikasi token GitHub...', 'info');
+    try {
+      const user = await fetchGithubUser(token);
+      githubToken = token;
+      githubUser = user;
+      saveGithubToken(token);
+      gitTokenInput.value = '';
+      renderGitPanel();
+      setGitStatus(`Terhubung ke akun @${user.login}.`, 'success');
+      showToast(`Terhubung ke GitHub (@${user.login}).`);
+    } catch (err) {
+      setGitStatus(err.message || 'Token tidak valid.', 'error');
+    }
+  });
+
+  $('btn-git-disconnect').addEventListener('click', () => {
+    githubToken = '';
+    githubUser = null;
+    saveGithubToken('');
+    gitUserReposEl.innerHTML = '';
+    renderGitPanel();
+    setGitStatus('Token GitHub diputus dari perangkat ini.', 'info');
+  });
+
+  $('btn-git-list-repos').addEventListener('click', async () => {
+    setGitStatus('Memuat daftar repositori akun kamu...', 'info');
+    gitUserReposEl.innerHTML = '';
+    try {
+      const repos = await listUserRepos(githubToken);
+      if (!repos || repos.length === 0) {
+        setGitStatus('Tidak ada repositori ditemukan di akun ini.', 'info');
+        return;
+      }
+      setGitStatus(`${repos.length} repositori dimuat. Klik untuk clone.`, 'success');
+      repos.forEach((r) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'git-repo-row';
+
+        const name = document.createElement('span');
+        name.className = 'git-diff-path';
+        name.textContent = r.full_name;
+
+        const vis = document.createElement('span');
+        vis.className = 'lang-tag';
+        vis.textContent = r.private ? 'PRV' : 'PUB';
+
+        btn.append(name, vis);
+        btn.addEventListener('click', () => executeCloneGithubRepo(r.full_name, r.default_branch));
+        gitUserReposEl.appendChild(btn);
+      });
+    } catch (err) {
+      setGitStatus(err.message || 'Gagal memuat daftar repo.', 'error');
+    }
+  });
+
+  // Cloud Sync & Instant Share handlers
+  $('btn-generate-share').addEventListener('click', async () => {
+    shareUrlMsg.classList.remove('hidden');
+    shareUrlMsg.textContent = 'Membuat tautan terkompresi...';
+    try {
+      const url = await encodeProjectToShareUrl(getActiveProject());
+      shareUrlOutput.value = url;
+      shareUrlOutput.classList.remove('hidden');
+      const copied = await copyText(url);
+      shareUrlMsg.textContent = copied
+        ? 'Tautan disalin ke clipboard. Kirim tautan ini untuk membuka proyek di perangkat lain.'
+        : 'Tautan siap. Salin teks dari kolom di atas.';
+      showToast('Tautan proyek dibuat.');
+    } catch (err) {
+      shareUrlOutput.classList.add('hidden');
+      shareUrlMsg.textContent = err.message;
+    }
+  });
+
+  $('btn-save-cloud-cfg').addEventListener('click', () => {
+    const cfg = saveCloudConfig({ url: cloudUrlInput.value, anonKey: cloudKeyInput.value });
+    if (cfg.url && cfg.anonKey) {
+      cloudConfigDetails.open = false;
+      setCloudStatus('Konfigurasi Supabase disimpan. Silakan masuk atau daftar akun.', 'success');
+    } else {
+      setCloudStatus('URL dan Anon Key Supabase harus diisi keduanya.', 'error');
+    }
+  });
+
+  cloudAuthForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setCloudStatus('Masuk ke akun Cloud...', 'info');
+    try {
+      const session = await cloudSignIn(cloudEmailInput.value, cloudPassInput.value);
+      cloudPassInput.value = '';
+      renderCloudModalState();
+      setCloudStatus(`Masuk sebagai ${session.user.email}.`, 'success');
+      await refreshCloudProjectsList();
+    } catch (err) {
+      setCloudStatus(err.message || 'Gagal masuk.', 'error');
+    }
+  });
+
+  $('btn-cloud-signup').addEventListener('click', async () => {
+    if (!cloudEmailInput.value.trim() || cloudPassInput.value.length < 6) {
+      setCloudStatus('Masukkan email valid dan kata sandi minimal 6 karakter.', 'error');
+      return;
+    }
+    setCloudStatus('Mendaftarkan akun baru...', 'info');
+    try {
+      const res = await cloudSignUp(cloudEmailInput.value, cloudPassInput.value);
+      cloudPassInput.value = '';
+      if (res.needsConfirmation) {
+        setCloudStatus('Pendaftaran berhasil. Cek email untuk konfirmasi lalu klik Masuk.', 'success');
+      } else {
+        renderCloudModalState();
+        setCloudStatus('Akun dibuat dan langsung masuk.', 'success');
+      }
+    } catch (err) {
+      setCloudStatus(err.message || 'Gagal mendaftar.', 'error');
+    }
+  });
+
+  $('btn-cloud-signout').addEventListener('click', async () => {
+    await cloudSignOut();
+    cloudProjectListEl.innerHTML = '';
+    renderCloudModalState();
+    setCloudStatus('Berhasil keluar dari akun Cloud.', 'info');
+  });
+
+  $('btn-cloud-save').addEventListener('click', async () => {
+    setCloudStatus('Menyimpan proyek aktif ke Cloud...', 'info');
+    try {
+      await cloudSaveProject(getActiveProject());
+      setCloudStatus('Proyek berhasil disimpan ke Cloud.', 'success');
+      showToast('Tersimpan di Cloud.');
+      await refreshCloudProjectsList();
+    } catch (err) {
+      setCloudStatus(err.message || 'Gagal menyimpan ke Cloud.', 'error');
+    }
+  });
+
+  $('btn-cloud-refresh').addEventListener('click', () => refreshCloudProjectsList());
+
   // Projects panel
   $('btn-new-project').addEventListener('click', () => promptNewProject());
   $('btn-import-json').addEventListener('click', () => $('import-file-input').click());
@@ -1643,21 +2275,24 @@ function bindEvents() {
       if (!imported || Object.keys(imported.files).length === 0) {
         throw new Error('Format proyek tidak valid.');
       }
-      imported.id = 'proj_' + Date.now().toString(36);
+      imported.id = generateId();
       projects.unshift(imported);
       switchProject(imported.id);
       showToast(`Proyek "${imported.name}" berhasil di-import.`);
-    } catch (err) {
+    } catch {
       showToast('Gagal membaca file cadangan JSON.');
     }
     e.target.value = '';
   });
 
   // Editor events
-  codeInput.addEventListener('input', handleCodeChange);
+  codeInput.addEventListener('input', () => handleCodeChange(false));
   codeInput.addEventListener('scroll', syncEditorScroll);
   codeInput.addEventListener('click', updateCursorPosition);
   codeInput.addEventListener('keyup', updateCursorPosition);
+
+  btnUndo.addEventListener('click', () => performUndo());
+  btnRedo.addEventListener('click', () => performRedo());
 
   codeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') {
@@ -1669,6 +2304,19 @@ function bindEvents() {
     if ((e.ctrlKey || e.metaKey) && e.key === '/') {
       e.preventDefault();
       toggleLineComment();
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) performRedo();
+      else performUndo();
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      performRedo();
       return;
     }
 
@@ -1706,14 +2354,12 @@ function bindEvents() {
   $('btn-format').addEventListener('click', () => formatActiveFile());
   $('btn-copy-code').addEventListener('click', async () => {
     if (!getActiveFile()) return;
-    try {
-      await navigator.clipboard.writeText(codeInput.value);
-      showToast('Kode disalin ke clipboard.');
-    } catch {
+    const ok = await copyText(codeInput.value);
+    if (!ok) {
       codeInput.select();
       document.execCommand('copy');
-      showToast('Kode disalin.');
     }
+    showToast('Kode disalin ke clipboard.');
   });
 
   // Find & Replace events
@@ -1856,6 +2502,10 @@ function bindEvents() {
   });
 
   // Status bar triggers
+  $('status-git-btn').addEventListener('click', () => {
+    setSidebarOpen(true);
+    setSidebarPanel('git');
+  });
   $('status-problems-btn').addEventListener('click', () => {
     setDockOpen(true);
     setDockTab('problems');
@@ -1883,17 +2533,22 @@ function bindEvents() {
     });
   });
 
-  // Input & Confirm modal handlers
-  inputModalForm.addEventListener('submit', (e) => {
+  // Input & Confirm modal handlers (supports sync or async validation)
+  inputModalForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!inputModalSubmitHandler) return;
-    const errMsg = inputModalSubmitHandler(inputModalField.value);
-    if (errMsg) {
-      inputModalError.textContent = errMsg;
-      inputModalError.classList.remove('hidden');
-      inputModalField.focus();
-    } else {
-      closeModal(inputModal);
+    inputModalSubmit.disabled = true;
+    try {
+      const errMsg = await inputModalSubmitHandler(inputModalField.value);
+      if (errMsg) {
+        inputModalError.textContent = errMsg;
+        inputModalError.classList.remove('hidden');
+        inputModalField.focus();
+      } else {
+        closeModal(inputModal);
+      }
+    } finally {
+      inputModalSubmit.disabled = false;
     }
   });
 
@@ -2079,12 +2734,13 @@ function bindEvents() {
 // =========================================================
 // Initialize
 // =========================================================
-function init() {
+async function init() {
   applySettings();
   renderTemplates();
   renderProjectsList();
   renderFileTree();
   renderOpenTabs();
+  renderGitPanel();
   loadActiveFileIntoEditor();
   terminal.resetForProject();
   renderConsole();
@@ -2094,6 +2750,21 @@ function init() {
   syncLayoutUI();
   runLivePreview(true);
   bindEvents();
+
+  if (githubToken) {
+    fetchGithubUser(githubToken)
+      .then((u) => {
+        githubUser = u;
+        renderGitPanel();
+      })
+      .catch(() => {});
+  }
+
+  await checkIncomingShareHash();
+
+  if ('serviceWorker' in navigator && /^https?:/.test(window.location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 }
 
 init();

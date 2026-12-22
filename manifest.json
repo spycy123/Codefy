@@ -1,0 +1,18 @@
+{
+  "name": "Codefy Studio",
+  "short_name": "Codefy",
+  "description": "Studio kode multi-file dan terminal interaktif di browser untuk ngoding dari HP atau desktop.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#171613",
+  "theme_color": "#171613",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='32' fill='%23171613'/%3E%3Crect x='10' y='10' width='172' height='172' rx='24' fill='none' stroke='%236a6356' stroke-width='4'/%3E%3Cpath d='M68 64L38 96l30 32M124 64l30 32-30 32M106 48l-20 96' stroke='%23e88468' stroke-width='12' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
