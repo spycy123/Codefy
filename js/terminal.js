@@ -247,7 +247,7 @@ export class TerminalSession {
     this.exitRepl(true);
   }
 
-  resetForProject() {
+  resetForProject(silent = false) {
     this.exitRepl(true);
     this.cwd = '';
     const proj = this.hooks.getProject();
@@ -260,7 +260,9 @@ export class TerminalSession {
         level: 'info'
       }
     ];
-    this.hooks.onOutput();
+    if (!silent) {
+      this.hooks.onOutput();
+    }
   }
 
   getLiveSuggestions(rawInput) {
@@ -1474,7 +1476,7 @@ export class TerminalController {
     this.sessionSeq = 1;
     this.sessions = [];
     this.activeSessionId = null;
-    this.createSession();
+    this.createSession(null, true);
   }
 
   recordHistory(cmd) {
@@ -1492,15 +1494,17 @@ export class TerminalController {
     saveSharedHistory([]);
   }
 
-  createSession(customName = null) {
+  createSession(customName = null, silent = false) {
     const id = 'term_' + this.sessionSeq;
     const name = customName || `Shell ${this.sessionSeq}`;
     this.sessionSeq++;
     const session = new TerminalSession(id, name, this);
     this.sessions.push(session);
     this.activeSessionId = id;
-    session.resetForProject();
-    this.hooks.onOutput();
+    session.resetForProject(silent);
+    if (!silent) {
+      this.hooks.onOutput();
+    }
     return session;
   }
 

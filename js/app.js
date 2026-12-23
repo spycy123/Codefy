@@ -379,10 +379,11 @@ function performRedo() {
 // =========================================================
 // Terminal Instance
 // =========================================================
-const terminal = new TerminalController({
+let terminal = null;
+terminal = new TerminalController({
   getProject: () => getActiveProject(),
   getActiveFile: () => getActiveFile(),
-  onOutput: () => renderTerminal(),
+  onOutput: () => { if (terminal) renderTerminal(); },
   onStatusChange: (running) => {
     terminalRunningIndicator.classList.toggle('hidden', !running);
   },
@@ -2940,6 +2941,7 @@ function bindEvents() {
 // Initialize
 // =========================================================
 async function init() {
+  bindEvents();
   applySettings();
   renderTemplates();
   renderProjectsList();
@@ -2954,7 +2956,6 @@ async function init() {
   setDockTab('terminal');
   syncLayoutUI();
   runLivePreview(true);
-  bindEvents();
 
   if (githubToken) {
     fetchGithubUser(githubToken)
