@@ -19,7 +19,12 @@ import { formatCode } from './formatter.js';
 import { parseShellCommand, resolveStageTokens, expandEnvVars } from './shell-parser.js';
 import { runSandboxedJs, createJsReplSession } from './js-runtime.js';
 import { runSqlScript, createSqlReplSession } from './sql-runner.js';
-import { isWebContainerSupported, runInWebContainer, bootWebContainer } from './webcontainer.js';
+import {
+  isWebContainerSupported,
+  getWebContainerInstance,
+  runInWebContainer,
+  bootWebContainer
+} from './webcontainer.js';
 import { computeGitChanges } from './github.js';
 
 const HISTORY_STORAGE_KEY = '__codefy_term_history_v1';
@@ -28,7 +33,7 @@ export const KNOWN_COMMANDS = [
   'help', 'clear', 'pwd', 'ls', 'll', 'cd', 'tree', 'mkdir', 'touch',
   'cat', 'head', 'tail', 'wc', 'rm', 'mv', 'cp', 'echo', 'stat', 'du',
   'diff', 'grep', 'find', 'sort', 'uniq', 'cut', 'tr', 'sed', 'nl', 'rev',
-  'code', 'format', 'run', 'preview', 'node', 'ts', 'npm', 'npx',
+  'code', 'format', 'run', 'preview', 'node', 'ts', 'npm', 'npx', 'yarn', 'pnpm', 'jsh',
   'python', 'py', 'pip', 'sql', 'sqlite', 'json', 'sh', 'bash',
   'curl', 'sha256', 'base64', 'calc', 'export', 'unset', 'env',
   'alias', 'unalias', 'which', 'git', 'runtime', 'history', 'date',
@@ -1287,8 +1292,22 @@ export class TerminalSession {
 
         case 'npm':
         case 'npx':
-          await this.runWebContainerCommand(cmd, args);
-          break;
+        case 'yarn':
+        case 'pnpm':
+        case 'tsc':
+        case 'vite':
+        case 'eslint':
+        case 'prettier': {
+          const rc = await this.runWebContainerCommand(cmd, args);
+          return { code: rc, stdout: stdoutBuf };
+        }
+
+        case 'jsh': {
+          const subCmd = args.join(' ');
+          if (!subCmd) return fail('Penggunaan: jsh <perintah-webcontainer>');
+          const rc = await this.runWebContainerCommand('jsh', ['-c', subCmd]);
+          return { code: rc, stdout: stdoutBuf };
+        }
 
         case 'git': {
           const sub = (args[0] || '').toLowerCase();
@@ -1319,8 +1338,20 @@ export class TerminalSession {
           break;
         }
 
-        default:
+        default: {
+          // If WebContainer is already booted, forward unknown commands (e.g. globally installed npm CLIs) to jsh
+          if (isWebContainerSupported() && getWebContainerInstance()) {
+            const fullCmd = [cmd, ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
+            const rc = await this.runWebContainerCommand('jsh', ['-c', fullCmd]);
+            return { code: rc, stdout: stdoutBuf };
+          }
+          if (isWebContainerSupported()) {
+            return fail(
+              `Perintah "${cmd}" tidak dikenal di shell bawaan. Jika ini CLI Node.js/npm, jalankan "npx ${cmd}" atau "npm install -g <paket>" terlebih dahulu (ketik "help" untuk daftar perintah).`
+            );
+          }
           return fail(`Perintah "${cmd}" tidak dikenal. Ketik "help" untuk daftar perintah.`);
+        }
       }
     } catch (err) {
       return fail(`Error: ${err.message || err}`);
@@ -1336,12 +1367,12 @@ export class TerminalSession {
         `Perintah "${cmd}" membutuhkan WebContainer (header COOP/COEP). Deploy gratis ke Vercel (vercel.json sudah siap) atau Cloudflare Pages (_headers sudah siap) agar npm dan Node.js penuh aktif.`,
         'warn'
       );
-      return;
+      return 1;
     }
 
     this.setRunning(true);
     try {
-      const code = await runInWebContainer(
+      const { exitCode, updatedFiles } = await runInWebContainer(
         cmd,
         args,
         project.files,
@@ -1351,11 +1382,26 @@ export class TerminalSession {
           if (this.hooks.onExternalPreviewUrl) {
             this.hooks.onExternalPreviewUrl(url, `localhost:${port}`);
           }
-        }
+        },
+        this.cwd
       );
-      this.print(code === 0 ? 'Selesai (exit code 0).' : `Proses berakhir dengan exit code ${code}.`, code === 0 ? 'success' : 'warn');
+
+      // Sync newly created/edited files (e.g. package.json) back into Codefy Explorer
+      let changed = false;
+      for (const [fPath, content] of Object.entries(updatedFiles || {})) {
+        if (project.files[fPath] !== content) {
+          writeFile(project, fPath, content);
+          changed = true;
+        }
+      }
+      if (changed) this.hooks.onVfsChanged();
+
+      if (exitCode === 0) this.print('Selesai (exit code 0).', 'success');
+      else this.print(`Proses berakhir dengan exit code ${exitCode}.`, 'warn');
+      return exitCode;
     } catch (err) {
       this.print(err.message || String(err), 'error');
+      return 1;
     } finally {
       this.setRunning(false);
     }
@@ -1400,6 +1446,11 @@ export class TerminalSession {
     if (!fileExists(project, path)) {
       this.print(`node: file "${path}" tidak ditemukan.`, 'error');
       return false;
+    }
+    // Use real WebContainer Node.js when WebContainer is active (or package.json exists on COOP/COEP host) so npm packages work
+    if (!isTs && isWebContainerSupported() && (getWebContainerInstance() || fileExists(project, 'package.json'))) {
+      const rc = await this.runWebContainerCommand('node', [path, ...argv]);
+      return rc === 0;
     }
     const baseDir = getParentDir(path);
     return this.runNodeCode(readFile(project, path), [path, ...argv], baseDir, stdinText, emit, isTs);

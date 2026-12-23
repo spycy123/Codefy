@@ -1,9 +1,14 @@
-// On-demand WebContainers bridge for real Node.js & npm inside the browser.
-// Works automatically when hosted with COOP/COEP headers (e.g. Vercel via vercel.json
-// or Cloudflare Pages/Netlify via _headers). Gracefully explains requirement otherwise.
+// On-demand WebContainers bridge for real Node.js, npm, and jsh inside the browser.
+// Works automatically when hosted with COOP/COEP headers (Vercel via vercel.json
+// or Cloudflare Pages/Netlify via _headers).
 
 let wcInstance = null;
 let wcBootPromise = null;
+let serverListenerAttached = false;
+let latestServerReadyCb = null;
+
+const SKIP_PULL_DIRS = new Set(['node_modules', '.git', '.npm', '.cache', 'dist']);
+const SKIP_PULL_FILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
 
 export function isWebContainerSupported() {
   return typeof window !== 'undefined' && window.crossOriginIsolated === true;
@@ -34,6 +39,34 @@ function vfsToWebContainerTree(files) {
   return tree;
 }
 
+export function cleanTerminalChunkLine(rawLine) {
+  // Strip ANSI CSI and OSC escape sequences
+  let s = String(rawLine || '')
+    .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, '')
+    .replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1B[@-Z\\-_]/g, '');
+
+  // Emulate carriage return overwrite: keep text after the last \r
+  if (s.includes('\r')) {
+    const segs = s.split('\r');
+    // Pick last non-empty segment, or empty if overwritten cleanly
+    let picked = '';
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const candidate = segs[i];
+      if (candidate.trim() && !/^[\\|/\-\s⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]+$/.test(candidate)) {
+        picked = candidate;
+        break;
+      }
+    }
+    s = picked;
+  }
+
+  // Drop spinner-only lines and leading lone spinner glyph before spaces
+  if (/^[\\|/\-\s⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]+$/.test(s)) return '';
+  s = s.replace(/^[\\|/\-⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?=\S)/, '');
+  return s.trimEnd();
+}
+
 export async function bootWebContainer(files, onLog) {
   if (!isWebContainerSupported()) {
     throw new Error(
@@ -58,7 +91,15 @@ export async function bootWebContainer(files, onLog) {
     const instance = await WebContainer.boot();
     await instance.mount(vfsToWebContainerTree(files));
     wcInstance = instance;
-    if (onLog) onLog('WebContainer Node.js & npm aktif. Kamu bisa jalankan npm init, npm install, atau node.', 'success');
+
+    if (!serverListenerAttached) {
+      serverListenerAttached = true;
+      instance.on('server-ready', (port, url) => {
+        if (latestServerReadyCb) latestServerReadyCb(port, url);
+      });
+    }
+
+    if (onLog) onLog('WebContainer Node.js & npm aktif. Paket node_modules dan CLI global siap digunakan.', 'success');
     return instance;
   })();
 
@@ -75,16 +116,53 @@ export async function syncFilesToWebContainer(files) {
   await wcInstance.mount(vfsToWebContainerTree(files));
 }
 
-export async function runInWebContainer(command, args, files, onOutput, onServerReady) {
-  const instance = await bootWebContainer(files, onOutput);
+export async function pullFilesFromWebContainer(maxFiles = 80) {
+  if (!wcInstance) return {};
+  const collected = {};
+  let count = 0;
 
-  if (onServerReady) {
-    instance.on('server-ready', (port, url) => {
-      onServerReady(port, url);
-    });
+  async function walk(relDir) {
+    if (count >= maxFiles) return;
+    let entries;
+    try {
+      entries = await wcInstance.fs.readdir(relDir || '.', { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (count >= maxFiles) break;
+      const name = entry.name;
+      const fullPath = relDir ? `${relDir}/${name}` : name;
+
+      if (entry.isDirectory()) {
+        if (SKIP_PULL_DIRS.has(name)) continue;
+        await walk(fullPath);
+      } else if (entry.isFile()) {
+        if (SKIP_PULL_FILES.has(name)) continue;
+        try {
+          const text = await wcInstance.fs.readFile(fullPath, 'utf-8');
+          if (text.length <= 150_000 && !text.includes('\u0000')) {
+            collected[fullPath] = text;
+            count++;
+          }
+        } catch {
+          // Skip unreadable or binary files
+        }
+      }
+    }
   }
 
-  const proc = await instance.spawn(command, args);
+  await walk('');
+  return collected;
+}
+
+export async function runInWebContainer(command, args, files, onOutput, onServerReady, cwd = '') {
+  const instance = await bootWebContainer(files, onOutput);
+  if (onServerReady) latestServerReadyCb = onServerReady;
+
+  const spawnOpts = cwd ? { cwd } : undefined;
+  const proc = await instance.spawn(command, args, spawnOpts);
   const reader = proc.output.getReader();
   let buffer = '';
 
@@ -92,21 +170,23 @@ export async function runInWebContainer(command, args, files, onOutput, onServer
     const { done, value } = await reader.read();
     if (done) break;
     buffer += value;
-    const parts = buffer.split(/\r?\n/);
+    const parts = buffer.split('\n');
     buffer = parts.pop() || '';
-    for (const line of parts) {
-      // Strip ANSI escape codes when printing into plain log lines
-      const clean = line.replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '');
-      if (clean.trim().length > 0) {
+    for (const rawLine of parts) {
+      const clean = cleanTerminalChunkLine(rawLine);
+      if (clean.length > 0) {
         onOutput(clean, 'stdout');
       }
     }
   }
-  if (buffer.trim()) {
-    const clean = buffer.replace(/\x1B\[[0-9;?]*[ -/]*[@-~]/g, '');
-    onOutput(clean, 'stdout');
+  if (buffer) {
+    const clean = cleanTerminalChunkLine(buffer);
+    if (clean.length > 0) {
+      onOutput(clean, 'stdout');
+    }
   }
 
   const exitCode = await proc.exit;
-  return exitCode;
+  const updatedFiles = await pullFilesFromWebContainer();
+  return { exitCode, updatedFiles };
 }
