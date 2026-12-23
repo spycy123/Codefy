@@ -1,5 +1,7 @@
 import {
   normalizePath,
+  getParentDir,
+  getBaseName,
   fileExists,
   folderExists,
   readFile,
@@ -10,221 +12,97 @@ import {
   copyFile,
   listDir,
   buildTree,
-  searchInProject,
-  getBaseName
+  searchInProject
 } from './vfs.js';
 import { getLanguageInfo } from './languages.js';
 import { formatCode } from './formatter.js';
-import { runSqlScript } from './sql-runner.js';
+import { parseShellCommand, resolveStageTokens, expandEnvVars } from './shell-parser.js';
+import { runSandboxedJs, createJsReplSession } from './js-runtime.js';
+import { runSqlScript, createSqlReplSession } from './sql-runner.js';
 import { isWebContainerSupported, runInWebContainer, bootWebContainer } from './webcontainer.js';
 import { computeGitChanges } from './github.js';
 
-const KNOWN_COMMANDS = [
-  'help', 'clear', 'pwd', 'ls', 'cd', 'tree', 'mkdir', 'touch',
-  'cat', 'head', 'tail', 'wc', 'rm', 'mv', 'cp', 'echo', 'grep',
-  'find', 'code', 'run', 'preview', 'format', 'node', 'npm', 'npx',
-  'python', 'py', 'sql', 'sqlite', 'json', 'git', 'runtime',
-  'history', 'date', 'whoami', 'uname'
+const HISTORY_STORAGE_KEY = '__codefy_term_history_v1';
+
+export const KNOWN_COMMANDS = [
+  'help', 'clear', 'pwd', 'ls', 'll', 'cd', 'tree', 'mkdir', 'touch',
+  'cat', 'head', 'tail', 'wc', 'rm', 'mv', 'cp', 'echo', 'stat', 'du',
+  'diff', 'grep', 'find', 'sort', 'uniq', 'cut', 'tr', 'sed', 'nl', 'rev',
+  'code', 'format', 'run', 'preview', 'node', 'ts', 'npm', 'npx',
+  'python', 'py', 'pip', 'sql', 'sqlite', 'json', 'sh', 'bash',
+  'curl', 'sha256', 'base64', 'calc', 'export', 'unset', 'env',
+  'alias', 'unalias', 'which', 'git', 'runtime', 'history', 'date',
+  'whoami', 'uname'
 ];
 
 let pyodideInstance = null;
 let pyodideLoadingPromise = null;
 
-function tokenizeCommand(input) {
-  const tokens = [];
-  let current = '';
-  let quote = null;
-  let escaped = false;
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    if (escaped) {
-      current += ch;
-      escaped = false;
-      continue;
+function loadSharedHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.slice(-150);
     }
-    if (ch === '\\' && quote !== "'") {
-      escaped = true;
-      continue;
-    }
-    if (quote) {
-      if (ch === quote) quote = null;
-      else current += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (current.length > 0) {
-        tokens.push(current);
-        current = '';
-      }
-      continue;
-    }
-    if (ch === '>') {
-      if (current.length > 0) {
-        tokens.push(current);
-        current = '';
-      }
-      if (input[i + 1] === '>') {
-        tokens.push('>>');
-        i++;
-      } else {
-        tokens.push('>');
-      }
-      continue;
-    }
-    current += ch;
+  } catch {
+    // Ignore storage errors
   }
-  if (current.length > 0) tokens.push(current);
-  return tokens;
+  return [];
+}
+
+function saveSharedHistory(list) {
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list.slice(-150)));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
-  return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function runSandboxedJs(code, vfsSnapshot, cwd, argv) {
-  return new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.setAttribute('sandbox', 'allow-scripts');
-    iframe.style.display = 'none';
-    const runId = 'jsrun_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-    const logs = [];
-    let settled = false;
+function simpleLineDiff(textA, textB) {
+  const a = String(textA || '').split('\n');
+  const b = String(textB || '').split('\n');
+  const max = Math.max(a.length, b.length);
+  const out = [];
+  let diffs = 0;
 
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve({
-        ok: false,
-        logs,
-        error: 'Eksekusi dihentikan: melebihi batas waktu 6 detik (kemungkinan infinite loop).',
-        mutatedFiles: null
-      });
-    }, 6000);
-
-    function cleanup() {
-      clearTimeout(timer);
-      window.removeEventListener('message', onMsg);
-      iframe.remove();
-    }
-
-    function onMsg(event) {
-      const data = event.data;
-      if (!data || data.runId !== runId) return;
-      if (data.type === 'log') {
-        logs.push({ level: data.level || 'stdout', text: data.text });
-      } else if (data.type === 'done') {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve({
-          ok: data.ok,
-          logs,
-          error: data.error || null,
-          mutatedFiles: data.files || null
-        });
-      }
-    }
-
-    window.addEventListener('message', onMsg);
-
-    const payload = JSON.stringify({ runId, code, files: vfsSnapshot, cwd, argv });
-    const safePayload = payload.replace(/<\/script>/gi, '<\\/script>');
-
-    iframe.srcdoc = `<!DOCTYPE html><html><body><script>
-(async function() {
-  const payload = ${safePayload};
-  const files = Object.assign({}, payload.files);
-  const runId = payload.runId;
-
-  function norm(p) {
-    let s = String(p || '').replace(/\\\\/g, '/').trim();
-    if (s.startsWith('/')) s = s.slice(1);
-    else if (payload.cwd) s = payload.cwd + '/' + s;
-    const out = [];
-    for (const seg of s.split('/')) {
-      if (!seg || seg === '.') continue;
-      if (seg === '..') out.pop();
-      else out.push(seg);
-    }
-    return out.join('/');
+  for (let i = 0; i < max; i++) {
+    const la = a[i];
+    const lb = b[i];
+    if (la === lb) continue;
+    diffs++;
+    if (la !== undefined) out.push({ text: `- ${String(i + 1).padStart(3, ' ')} | ${la}`, level: 'error' });
+    if (lb !== undefined) out.push({ text: `+ ${String(i + 1).padStart(3, ' ')} | ${lb}`, level: 'success' });
   }
+  return { diffs, lines: out };
+}
 
-  function fmt(v) {
-    if (typeof v === 'string') return v;
-    if (v instanceof Error) return v.name + ': ' + v.message;
-    try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); }
+function queryJsonPath(obj, dotPath) {
+  if (!dotPath) return obj;
+  const parts = dotPath.replace(/^\./, '').split('.');
+  let cur = obj;
+  for (const seg of parts) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = cur[seg];
   }
+  return cur;
+}
 
-  function sendLog(level, args) {
-    parent.postMessage({
-      runId,
-      type: 'log',
-      level,
-      text: Array.from(args).map(fmt).join(' ')
-    }, '*');
+async function computeSha256(text) {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('Web Crypto API tidak tersedia di lingkungan ini.');
   }
-
-  const console = {
-    log: (...a) => sendLog('stdout', a),
-    info: (...a) => sendLog('info', a),
-    warn: (...a) => sendLog('warn', a),
-    error: (...a) => sendLog('error', a)
-  };
-
-  const fs = {
-    readFileSync(p) {
-      const k = norm(p);
-      if (!Object.prototype.hasOwnProperty.call(files, k)) {
-        throw new Error('ENOENT: file tidak ditemukan: ' + p);
-      }
-      return files[k];
-    },
-    writeFileSync(p, data) {
-      const k = norm(p);
-      files[k] = String(data);
-    },
-    existsSync(p) {
-      const k = norm(p);
-      return Object.prototype.hasOwnProperty.call(files, k);
-    },
-    readdirSync(p = '') {
-      const k = norm(p);
-      const prefix = k ? k + '/' : '';
-      const set = new Set();
-      for (const f of Object.keys(files)) {
-        if (prefix && !f.startsWith(prefix)) continue;
-        const rest = prefix ? f.slice(prefix.length) : f;
-        if (rest) set.add(rest.split('/')[0]);
-      }
-      return Array.from(set).sort();
-    }
-  };
-
-  const process = {
-    cwd: () => '/' + (payload.cwd || ''),
-    argv: ['node', ...payload.argv]
-  };
-
-  try {
-    const fn = new Function('console', 'fs', 'process', 'return (async () => {\\n' + payload.code + '\\n})();');
-    const ret = await fn(console, fs, process);
-    if (ret !== undefined) sendLog('info', [ret]);
-    parent.postMessage({ runId, type: 'done', ok: true, files }, '*');
-  } catch (err) {
-    parent.postMessage({ runId, type: 'done', ok: false, error: (err && err.stack) ? err.message : String(err), files }, '*');
-  }
-})();
-<\\/script></body></html>`;
-
-    document.body.appendChild(iframe);
-  });
+  const data = new TextEncoder().encode(String(text));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 async function ensurePyodide(print) {
@@ -269,29 +147,74 @@ async function ensurePyodide(print) {
   return pyodideLoadingPromise;
 }
 
-export class TerminalController {
-  constructor(hooks) {
-    this.hooks = hooks;
+function syncProjectToPyodide(pyodide, project, cwd) {
+  const root = '/workspace';
+  try { pyodide.FS.mkdir(root); } catch {}
+  for (const [fPath, content] of Object.entries(project.files || {})) {
+    const parts = fPath.split('/');
+    parts.pop();
+    let cur = root;
+    for (const p of parts) {
+      cur += '/' + p;
+      try { pyodide.FS.mkdir(cur); } catch {}
+    }
+    pyodide.FS.writeFile(`${root}/${fPath}`, content);
+  }
+  const workDir = cwd ? `${root}/${cwd}` : root;
+  try { pyodide.FS.chdir(workDir); } catch { pyodide.FS.chdir(root); }
+}
+
+// =========================================================
+// Single Terminal Session
+// =========================================================
+export class TerminalSession {
+  constructor(id, name, manager) {
+    this.id = id;
+    this.name = name;
+    this.manager = manager;
     this.cwd = '';
-    this.history = [];
-    this.historyIndex = -1;
     this.lines = [];
     this.isRunning = false;
+    this.env = {
+      USER: 'developer',
+      SHELL: '/bin/codefy-sh',
+      LANG: 'id_ID.UTF-8',
+      '?': '0'
+    };
+    this.aliases = {
+      ll: 'ls -l',
+      la: 'ls -la',
+      '..': 'cd ..',
+      cls: 'clear'
+    };
+
+    // Active interactive REPL state: null | 'js' | 'python' | 'sql'
+    this.replMode = null;
+    this.jsRepl = null;
+    this.sqlRepl = null;
+    this.pyReplNamespace = null;
   }
 
-  getPromptPath() {
+  get hooks() {
+    return this.manager.hooks;
+  }
+
+  getPromptLabel() {
+    if (this.replMode === 'js') return 'node >';
+    if (this.replMode === 'python') return 'py >>>';
+    if (this.replMode === 'sql') return 'sql >';
     const proj = this.hooks.getProject();
     const slug = (proj?.name || 'workspace')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'workspace';
-    return this.cwd ? `~/${slug}/${this.cwd}` : `~/${slug}`;
+    return this.cwd ? `~/${slug}/${this.cwd} $` : `~/${slug} $`;
   }
 
   print(text, level = 'stdout') {
     this.lines.push({ text: String(text), level });
-    if (this.lines.length > 500) {
-      this.lines = this.lines.slice(-500);
+    if (this.lines.length > 600) {
+      this.lines = this.lines.slice(-600);
     }
     this.hooks.onOutput();
   }
@@ -301,171 +224,375 @@ export class TerminalController {
     this.hooks.onOutput();
   }
 
+  exitRepl(silent = false) {
+    if (!this.replMode) return;
+    const prev = this.replMode;
+    if (this.jsRepl) {
+      this.jsRepl.destroy();
+      this.jsRepl = null;
+    }
+    if (this.sqlRepl) {
+      this.sqlRepl.close();
+      this.sqlRepl = null;
+    }
+    this.pyReplNamespace = null;
+    this.replMode = null;
+    if (!silent) {
+      this.print(`Keluar dari mode ${prev.toUpperCase()} REPL.`, 'info');
+    }
+    this.hooks.onOutput();
+  }
+
+  destroy() {
+    this.exitRepl(true);
+  }
+
   resetForProject() {
+    this.exitRepl(true);
     this.cwd = '';
     const proj = this.hooks.getProject();
     const wcNote = isWebContainerSupported()
-      ? 'WebContainer Node.js/npm tersedia.'
-      : 'Mode Ringan aktif (JS, Python, SQLite, GitHub).';
+      ? 'WebContainer Node.js/npm aktif.'
+      : 'Shell VFS + Pipe + JS/TS + Python + SQLite siap.';
     this.lines = [
       {
-        text: `Terminal aktif di "${proj?.name || 'Workspace'}". ${wcNote} Ketik "help" untuk daftar perintah.`,
+        text: `${this.name} aktif di "${proj?.name || 'Workspace'}". ${wcNote} Ketik "help" untuk panduan.`,
         level: 'info'
       }
     ];
     this.hooks.onOutput();
   }
 
-  getAutocomplete(rawInput) {
-    const project = this.hooks.getProject();
-    const trimmed = rawInput.trimStart();
-    if (!trimmed) return { value: rawInput, suggestions: [] };
-
-    const parts = trimmed.split(/\s+/);
-    if (parts.length === 1 && !rawInput.endsWith(' ')) {
-      const prefix = parts[0].toLowerCase();
-      const matches = KNOWN_COMMANDS.filter((c) => c.startsWith(prefix));
-      if (matches.length === 1) return { value: matches[0] + ' ', suggestions: [] };
-      return { value: rawInput, suggestions: matches };
+  getLiveSuggestions(rawInput) {
+    if (this.replMode) {
+      if (this.replMode === 'sql') return ['.tables', '.schema', 'SELECT ', 'CREATE TABLE ', '.exit'];
+      if (this.replMode === 'python') return ['print()', 'len()', 'import math', 'exit()'];
+      return ['console.log()', 'Math.', 'JSON.stringify()', '.exit'];
     }
 
-    const lastPart = rawInput.endsWith(' ') ? '' : parts[parts.length - 1];
+    const project = this.hooks.getProject();
+    const text = String(rawInput || '');
+    const trimmed = text.trimStart();
+    if (!trimmed) return [];
+
+    // Find active segment after last |, ;, &&, ||
+    const sepMatch = trimmed.match(/^(.*?(?:\|\||&&|\||;)\s*)([^|;&]*)$/);
+    const seg = sepMatch ? sepMatch[2] : trimmed;
+    const parts = seg.split(/\s+/);
+
+    if (parts.length === 1 && !text.endsWith(' ')) {
+      const prefix = parts[0].toLowerCase();
+      const allCmds = [...new Set([...KNOWN_COMMANDS, ...Object.keys(this.aliases)])].sort();
+      return allCmds.filter((c) => c.startsWith(prefix)).slice(0, 8);
+    }
+
+    const lastPart = text.endsWith(' ') ? '' : parts[parts.length - 1];
+    if (lastPart.startsWith('-')) return [];
     const slashIdx = lastPart.lastIndexOf('/');
     const dirPart = slashIdx === -1 ? '' : lastPart.slice(0, slashIdx);
     const namePrefix = slashIdx === -1 ? lastPart : lastPart.slice(slashIdx + 1);
     const lookupDir = normalizePath(dirPart || '.', this.cwd);
     const entries = listDir(project, lookupDir);
-    const matches = entries.filter((e) => e.name.toLowerCase().startsWith(namePrefix.toLowerCase()));
-
-    if (matches.length === 1) {
-      const match = matches[0];
-      const completed = (dirPart ? dirPart + '/' : '') + match.name + (match.type === 'folder' ? '/' : '');
-      const base = rawInput.endsWith(' ') ? rawInput : rawInput.slice(0, rawInput.length - lastPart.length);
-      return { value: base + completed, suggestions: [] };
-    }
-    return {
-      value: rawInput,
-      suggestions: matches.map((m) => m.name + (m.type === 'folder' ? '/' : ''))
-    };
+    return entries
+      .filter((e) => e.name.toLowerCase().startsWith(namePrefix.toLowerCase()))
+      .slice(0, 8)
+      .map((m) => (dirPart ? `${dirPart}/${m.name}` : m.name) + (m.type === 'folder' ? '/' : ''));
   }
 
-  async execute(rawLine) {
-    const line = String(rawLine || '').trim();
-    if (!line) return;
+  applyAutocomplete(rawInput, chosen = null) {
+    const suggestions = this.getLiveSuggestions(rawInput);
+    const pick = chosen || (suggestions.length === 1 ? suggestions[0] : null);
+    if (!pick) return { value: rawInput, suggestions };
 
-    this.print(`${this.getPromptPath()} $ ${line}`, 'cmd');
-    if (this.history[this.history.length - 1] !== line) {
-      this.history.push(line);
-      if (this.history.length > 100) this.history.shift();
+    if (this.replMode) {
+      return { value: pick, suggestions: [] };
     }
-    this.historyIndex = this.history.length;
 
-    const tokens = tokenizeCommand(line);
-    if (tokens.length === 0) return;
+    const endsSpace = rawInput.endsWith(' ');
+    const match = rawInput.match(/^(.*\s)?(\S*)$/);
+    const prefix = endsSpace ? rawInput : (match?.[1] || '');
+    const suffix = pick.endsWith('/') ? '' : ' ';
+    return { value: prefix + pick + suffix, suggestions: [] };
+  }
 
-    let redirectMode = null;
-    let redirectTarget = null;
-    const redirIdx = tokens.findIndex((t) => t === '>' || t === '>>');
-    let cmdTokens = tokens;
-    if (redirIdx !== -1) {
-      redirectMode = tokens[redirIdx];
-      redirectTarget = tokens[redirIdx + 1];
-      cmdTokens = tokens.slice(0, redirIdx);
-      if (!redirectTarget) {
-        this.print('Syntax error: file tujuan setelah ">" belum ditentukan.', 'error');
-        return;
+  async execute(rawLine, options = {}) {
+    const line = String(rawLine || '').trim();
+    if (!line) return 0;
+
+    if (!options.quietEcho) {
+      this.print(`${this.getPromptLabel()} ${line}`, 'cmd');
+    }
+
+    if (!options.skipHistory) {
+      this.manager.recordHistory(line);
+    }
+
+    // Route directly to active interactive REPL if in REPL mode
+    if (this.replMode) {
+      await this.executeReplLine(line);
+      return 0;
+    }
+
+    let chains;
+    try {
+      chains = parseShellCommand(line);
+    } catch (err) {
+      this.print(err.message, 'error');
+      this.env['?'] = '1';
+      return 1;
+    }
+
+    let lastExit = 0;
+
+    for (const chain of chains) {
+      if (chain.connector === '&&' && lastExit !== 0) continue;
+      if (chain.connector === '||' && lastExit === 0) continue;
+
+      lastExit = await this.executePipeline(chain.pipeline);
+      this.env['?'] = String(lastExit);
+    }
+
+    return lastExit;
+  }
+
+  async executeReplLine(line) {
+    if (line === '.exit' || line === 'exit' || line === 'exit()' || line === 'quit') {
+      this.exitRepl();
+      return;
+    }
+    if (line === 'clear' || line === '.clear') {
+      this.clear();
+      return;
+    }
+
+    this.setRunning(true);
+    try {
+      if (this.replMode === 'js') {
+        const res = await this.jsRepl.evalLine(line);
+        res.logs.forEach((l) => this.print(l.text, l.level));
+        if (res.error) this.print(res.error, 'error');
+        else if (res.result !== undefined) this.print(res.result, 'info');
+      } else if (this.replMode === 'sql') {
+        const res = this.sqlRepl.exec(line);
+        res.tables.forEach((t) => this.print(t.ascii, 'stdout'));
+        this.print(res.summary, 'success');
+      } else if (this.replMode === 'python') {
+        const pyodide = await ensurePyodide((m, l) => this.print(m, l));
+        pyodide.setStdout({ batched: (s) => this.print(s, 'stdout') });
+        pyodide.setStderr({ batched: (s) => this.print(s, 'error') });
+        const val = await pyodide.runPythonAsync(line, { globals: this.pyReplNamespace });
+        if (val !== undefined && val !== null) {
+          this.print(String(val), 'info');
+        }
+      }
+    } catch (err) {
+      this.print(err.message || String(err), 'error');
+    } finally {
+      this.setRunning(false);
+    }
+  }
+
+  async executePipeline(stages) {
+    let stdinText = null;
+    let lastCode = 0;
+
+    for (let i = 0; i < stages.length; i++) {
+      const stage = stages[i];
+      const isLast = i === stages.length - 1;
+      const shouldCapture = !isLast || Boolean(stage.redirMode);
+      const project = this.hooks.getProject();
+      const argv = resolveStageTokens(stage.rawWords, this.env, project, this.cwd);
+
+      const res = await this.executeSingleStage(argv, stdinText, shouldCapture);
+      lastCode = res.code;
+
+      if (stage.redirMode && stage.redirTargetTok) {
+        const rawTarget = expandEnvVars(stage.redirTargetTok.value, this.env, stage.redirTargetTok.singleQuoted);
+        const dst = normalizePath(rawTarget, this.cwd);
+        const textOut = res.stdout.join('\n') + (res.stdout.length ? '\n' : '');
+        const prev = stage.redirMode === '>>' && fileExists(project, dst) ? readFile(project, dst) : '';
+        writeFile(project, dst, prev + textOut);
+        this.hooks.onVfsChanged(dst);
+      }
+
+      if (!isLast) {
+        stdinText = res.stdout.join('\n');
       }
     }
 
-    const cmd = cmdTokens[0].toLowerCase();
-    const args = cmdTokens.slice(1);
+    return lastCode;
+  }
+
+  setRunning(val) {
+    this.isRunning = val;
+    this.hooks.onStatusChange(val);
+  }
+
+  async executeSingleStage(rawArgv, stdinText, captureStdout) {
+    if (!rawArgv || rawArgv.length === 0) return { code: 0, stdout: [] };
+
+    // Single-level alias expansion
+    let argv = [...rawArgv];
+    const firstLower = argv[0].toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(this.aliases, firstLower)) {
+      const expanded = this.aliases[firstLower].split(/\s+/);
+      argv = [...expanded, ...argv.slice(1)];
+    }
+
+    const cmd = argv[0].toLowerCase();
+    const args = argv.slice(1);
     const project = this.hooks.getProject();
 
-    const captured = [];
+    const stdoutBuf = [];
     const emit = (text, level = 'stdout') => {
-      if (redirectMode && level === 'stdout') {
-        captured.push(String(text));
+      if (captureStdout && level === 'stdout') {
+        stdoutBuf.push(String(text));
       } else {
         this.print(text, level);
       }
     };
 
+    const fail = (msg) => {
+      this.print(msg, 'error');
+      return { code: 1, stdout: stdoutBuf };
+    };
+
     try {
       switch (cmd) {
         case 'help': {
+          const topic = (args[0] || '').toLowerCase();
+          if (topic === 'pipe' || topic === 'shell') {
+            emit([
+              'Fitur Shell Power-User Codefy:',
+              '  Pipe (|)       : cat js/main.js | grep count | wc -l',
+              '  Chain (&&/;/||): mkdir demo && cd demo && touch app.js',
+              '  Redir (>/>>)   : echo "baris 1" > log.txt && echo "baris 2" >> log.txt',
+              '  Variabel ($VAR): export NAMA=Codefy && echo "Halo $NAMA"',
+              '  Glob (* / ?)   : ls js/*.js atau wc data/*.json',
+              '  Alias          : alias hi="echo halo" (ketik alias untuk daftar)',
+              '  Shell Script   : sh build.sh (menjalankan skrip baris demi baris)'
+            ].join('\n'), 'info');
+            break;
+          }
           emit([
-            'Perintah Terminal Codefy:',
-            '  ls [-l] [folder]      Lihat isi folder',
-            '  cd <folder>           Pindah folder (cd .. untuk naik)',
-            '  pwd                   Tampilkan lokasi folder aktif',
-            '  tree [folder]         Tampilkan struktur file berbentuk pohon',
-            '  mkdir <folder>        Buat folder baru',
-            '  touch <file>          Buat file baru kosong',
-            '  cat <file>            Tampilkan isi file',
-            '  head / tail <file>    Lihat baris awal / akhir file',
-            '  wc <file>             Hitung jumlah baris, kata, dan karakter',
-            '  echo <teks> > <file>  Tulis teks ke file (>> untuk menambah)',
-            '  mv <asal> <tujuan>    Pindahkan atau ganti nama file/folder',
-            '  cp <asal> <tujuan>    Salin file',
-            '  rm [-r] <path>        Hapus file atau folder',
-            '  grep <kata> [file]    Cari teks di file proyek',
-            '  find [kata]           Cari nama file di proyek',
-            '  code <file>           Buka file di editor',
-            '  format <file>         Rapikan format kode file',
-            '  run / preview         Jalankan file aktif atau Live Preview',
-            '  node <file.js>        Jalankan JavaScript (fs virtual & console)',
-            '  npm / npx <args>      Jalankan npm via WebContainer (di Vercel/Cloudflare)',
-            '  python <file.py>      Jalankan Python 3 asli via Pyodide WebAssembly',
-            '  sql <file.sql>        Jalankan SQLite via sql.js WebAssembly',
-            '  sql -e "<query>"      Jalankan satu baris query SQL',
-            '  json <file.json>      Validasi dan tampilkan JSON rapi',
-            '  git status            Cek perubahan file terhadap repo GitHub',
-            '  git clone <repo>      Clone repo GitHub publik ke proyek baru',
-            '  runtime               Cek status runtime browser (WebContainer/Pyodide/SQLite)',
-            '  clear / history       Bersihkan layar / lihat riwayat perintah'
+            'Perintah Terminal Codefy (ketik "help pipe" untuk contoh pipe & &&):',
+            '  [File]     ls [-l], cd, pwd, tree, mkdir, touch, cat, head, tail, wc',
+            '             rm [-r], mv, cp, stat, du, diff <f1> <f2>, find [kata]',
+            '  [Teks]     echo, grep [-i|-n|-v|-c], sort [-r|-u|-n], uniq [-c]',
+            '             cut -d <sep> -f <kol>, tr <a-z> <A-Z>, sed s/a/b/g, nl, rev',
+            '  [Runtime]  node [file.js | -e kode]  (kosong = JS REPL, dukung require())',
+            '             ts <file.ts>              (jalankan TypeScript dasar)',
+            '             python [file.py | -c]     (kosong = Python 3 REPL)',
+            '             pip install <paket>       (install paket pure-Python Pyodide)',
+            '             sql [file.sql | -e]       (kosong = SQLite REPL interaktif)',
+            '             json <file> [key.path]    (validasi, format, atau query JSON)',
+            '             sh <file.sh>              (jalankan skrip shell lokal)',
+            '             npm / npx <args>          (WebContainer di Vercel/Cloudflare)',
+            '  [Alat]     curl [-X|-H|-d|-i] <url>, sha256, base64 [-d], calc <rumus>',
+            '             export, unset, env, alias, unalias, which, history, clear',
+            '  [IDE/Git]  code <file>, format [file], run, git status, git clone, runtime'
           ].join('\n'));
           break;
         }
 
         case 'clear':
-        case 'cls': {
           this.clear();
-          return;
-        }
+          return { code: 0, stdout: [] };
 
-        case 'pwd': {
+        case 'pwd':
           emit('/' + this.cwd);
           break;
-        }
 
-        case 'whoami': {
-          emit('developer');
+        case 'whoami':
+          emit(this.env.USER || 'developer');
           break;
-        }
 
-        case 'uname': {
-          emit('Codefy WebShell (Browser VFS + WebAssembly)');
+        case 'uname':
+          emit('Codefy PowerShell/WebShell 2.0 (Browser VFS + Pipes + WebAssembly)');
           break;
-        }
 
-        case 'date': {
+        case 'date':
           emit(new Date().toLocaleString('id-ID'));
           break;
-        }
 
-        case 'runtime': {
-          emit([
-            'Status Runtime Codefy:',
-            `  JavaScript Sandbox : Siap (Offline)`,
-            `  Python 3 (Pyodide) : ${pyodideInstance ? 'Aktif di memori' : 'Siap muat on-demand (butuh internet pertama kali)'}`,
-            `  SQLite (sql.js)    : Siap muat on-demand (WebAssembly)`,
-            `  WebContainer (npm) : ${isWebContainerSupported() ? 'Didukung (crossOriginIsolated aktif)' : 'Butuh header COOP/COEP (deploy via Vercel / Cloudflare Pages)'}`
-          ].join('\n'), 'info');
+        case 'which': {
+          if (!args[0]) return fail('Penggunaan: which <perintah>');
+          const q = args[0].toLowerCase();
+          if (this.aliases[q]) emit(`${q}: alias untuk "${this.aliases[q]}"`);
+          else if (KNOWN_COMMANDS.includes(q)) emit(`/bin/${q}`);
+          else return fail(`${q}: perintah tidak ditemukan`);
           break;
         }
 
+        case 'runtime':
+          emit([
+            'Status Runtime Codefy:',
+            '  Shell Engine       : POSIX Pipe (|), Chain (&&, ||, ;), Glob (*), Env ($VAR), REPL',
+            '  JS/TS Sandbox      : Siap (CommonJS require() lokal, fs, path, Buffer, REPL)',
+            `  Python 3 (Pyodide) : ${pyodideInstance ? 'Aktif di memori (pip/micropip siap)' : 'Siap muat on-demand (butuh internet awal)'}`,
+            '  SQLite (sql.js)    : Siap muat on-demand (file, -e, dan REPL interaktif)',
+            `  WebContainer (npm) : ${isWebContainerSupported() ? 'Aktif (crossOriginIsolated)' : 'Butuh header COOP/COEP (deploy Vercel / Cloudflare Pages)'}`
+          ].join('\n'), 'info');
+          break;
+
         case 'history': {
-          this.history.forEach((item, idx) => emit(`${String(idx + 1).padStart(3, ' ')}  ${item}`));
+          if (args[0] === '-c' || args[0] === 'clear') {
+            this.manager.clearHistory();
+            emit('Riwayat perintah dibersihkan.', 'info');
+            break;
+          }
+          this.manager.history.forEach((item, idx) => emit(`${String(idx + 1).padStart(3, ' ')}  ${item}`));
+          break;
+        }
+
+        case 'export': {
+          if (args.length === 0) {
+            Object.entries(this.env).forEach(([k, v]) => emit(`${k}=${v}`));
+            break;
+          }
+          for (const pair of args) {
+            const eq = pair.indexOf('=');
+            if (eq <= 0) return fail(`Format tidak valid: "${pair}". Gunakan export NAMA=NILAI`);
+            const key = pair.slice(0, eq).trim();
+            const val = pair.slice(eq + 1);
+            this.env[key] = val;
+          }
+          break;
+        }
+
+        case 'unset': {
+          args.forEach((k) => delete this.env[k]);
+          break;
+        }
+
+        case 'env': {
+          Object.entries(this.env).forEach(([k, v]) => emit(`${k}=${v}`));
+          break;
+        }
+
+        case 'alias': {
+          if (args.length === 0) {
+            Object.entries(this.aliases).forEach(([k, v]) => emit(`alias ${k}='${v}'`));
+            break;
+          }
+          const joined = args.join(' ');
+          const eq = joined.indexOf('=');
+          if (eq <= 0) {
+            const name = joined.trim();
+            if (this.aliases[name]) emit(`alias ${name}='${this.aliases[name]}'`);
+            else return fail(`alias: ${name}: tidak ditemukan`);
+            break;
+          }
+          const key = joined.slice(0, eq).trim();
+          const val = joined.slice(eq + 1).replace(/^['"]|['"]$/g, '');
+          this.aliases[key] = val;
+          emit(`Alias disimpan: ${key} -> ${val}`, 'success');
+          break;
+        }
+
+        case 'unalias': {
+          if (!args[0]) return fail('Penggunaan: unalias <nama>');
+          delete this.aliases[args[0]];
           break;
         }
 
@@ -474,22 +601,34 @@ export class TerminalController {
           const flags = args.filter((a) => a.startsWith('-'));
           const targets = args.filter((a) => !a.startsWith('-'));
           const longMode = flags.some((f) => f.includes('l'));
-          const targetDir = normalizePath(targets[0] || '.', this.cwd);
 
+          // Support listing multiple explicit files (e.g. from glob ls js/*.js)
+          if (targets.length > 1 || (targets.length === 1 && fileExists(project, normalizePath(targets[0], this.cwd)))) {
+            for (const t of targets) {
+              const norm = normalizePath(t, this.cwd);
+              if (fileExists(project, norm)) {
+                const size = new Blob([readFile(project, norm) || '']).size;
+                emit(longMode ? `-rw-r--r--  ${formatBytes(size).padStart(8, ' ')}  ${t}` : t);
+              } else if (folderExists(project, norm)) {
+                emit(longMode ? `drwxr-xr-x         -  ${t}/` : `${t}/`);
+              } else {
+                return fail(`ls: "${t}" tidak ditemukan.`);
+              }
+            }
+            break;
+          }
+
+          const targetDir = normalizePath(targets[0] || '.', this.cwd);
           if (!folderExists(project, targetDir)) {
-            this.print(`ls: "${targets[0]}" tidak ditemukan.`, 'error');
-            return;
+            return fail(`ls: "${targets[0]}" tidak ditemukan.`);
           }
           const items = listDir(project, targetDir);
           if (items.length === 0) {
             emit('(folder kosong)', 'muted');
           } else if (longMode) {
             items.forEach((item) => {
-              if (item.type === 'folder') {
-                emit(`drwxr-xr-x       -  ${item.name}/`);
-              } else {
-                emit(`-rw-r--r--  ${formatBytes(item.size).padStart(7, ' ')}  ${item.name}`);
-              }
+              if (item.type === 'folder') emit(`drwxr-xr-x         -  ${item.name}/`);
+              else emit(`-rw-r--r--  ${formatBytes(item.size).padStart(8, ' ')}  ${item.name}`);
             });
           } else {
             emit(items.map((i) => (i.type === 'folder' ? i.name + '/' : i.name)).join('   '));
@@ -504,27 +643,20 @@ export class TerminalController {
             break;
           }
           const next = normalizePath(dest, this.cwd);
-          if (!folderExists(project, next)) {
-            this.print(`cd: folder "${dest}" tidak ditemukan.`, 'error');
-            return;
-          }
+          if (!folderExists(project, next)) return fail(`cd: folder "${dest}" tidak ditemukan.`);
           this.cwd = next;
           break;
         }
 
         case 'tree': {
           const targetDir = normalizePath(args[0] || '.', this.cwd);
-          if (!folderExists(project, targetDir)) {
-            this.print(`tree: "${args[0]}" tidak ditemukan.`, 'error');
-            return;
-          }
+          if (!folderExists(project, targetDir)) return fail(`tree: "${args[0]}" tidak ditemukan.`);
           const nodes = buildTree(project, targetDir);
           const out = [targetDir || '.'];
           const walk = (list, prefix) => {
             list.forEach((node, idx) => {
               const isLast = idx === list.length - 1;
-              const branch = isLast ? '└── ' : '├── ';
-              out.push(prefix + branch + node.name + (node.type === 'folder' ? '/' : ''));
+              out.push(prefix + (isLast ? '└── ' : '├── ') + node.name + (node.type === 'folder' ? '/' : ''));
               if (node.type === 'folder' && node.children.length > 0) {
                 walk(node.children, prefix + (isLast ? '    ' : '│   '));
               }
@@ -537,28 +669,18 @@ export class TerminalController {
 
         case 'mkdir': {
           const targets = args.filter((a) => !a.startsWith('-'));
-          if (targets.length === 0) {
-            this.print('Penggunaan: mkdir <nama-folder>', 'error');
-            return;
-          }
-          for (const raw of targets) {
-            createFolder(project, normalizePath(raw, this.cwd));
-          }
+          if (targets.length === 0) return fail('Penggunaan: mkdir <nama-folder>');
+          for (const raw of targets) createFolder(project, normalizePath(raw, this.cwd));
           this.hooks.onVfsChanged();
           emit(`Folder dibuat: ${targets.join(', ')}`, 'success');
           break;
         }
 
         case 'touch': {
-          if (args.length === 0) {
-            this.print('Penggunaan: touch <nama-file>', 'error');
-            return;
-          }
+          if (args.length === 0) return fail('Penggunaan: touch <nama-file>');
           for (const raw of args) {
             const target = normalizePath(raw, this.cwd);
-            if (!fileExists(project, target)) {
-              writeFile(project, target, '');
-            }
+            if (!fileExists(project, target)) writeFile(project, target, '');
           }
           this.hooks.onVfsChanged();
           emit(`File siap: ${args.join(', ')}`, 'success');
@@ -567,15 +689,15 @@ export class TerminalController {
 
         case 'cat': {
           if (args.length === 0) {
-            this.print('Penggunaan: cat <nama-file>', 'error');
-            return;
+            if (stdinText !== null) {
+              emit(stdinText);
+              break;
+            }
+            return fail('Penggunaan: cat <nama-file>');
           }
           for (const raw of args) {
             const target = normalizePath(raw, this.cwd);
-            if (!fileExists(project, target)) {
-              this.print(`cat: "${raw}" tidak ditemukan.`, 'error');
-              return;
-            }
+            if (!fileExists(project, target)) return fail(`cat: "${raw}" tidak ditemukan.`);
             emit(readFile(project, target));
           }
           break;
@@ -589,60 +711,115 @@ export class TerminalController {
             if (args[i] === '-n' && args[i + 1]) {
               count = Math.max(1, parseInt(args[i + 1], 10) || 10);
               i++;
+            } else if (/^-\d+$/.test(args[i])) {
+              count = Math.max(1, parseInt(args[i].slice(1), 10) || 10);
             } else {
               fileArgs.push(args[i]);
             }
           }
-          if (!fileArgs[0]) {
-            this.print(`Penggunaan: ${cmd} [-n jumlah] <nama-file>`, 'error');
-            return;
+          let sourceText = stdinText;
+          if (fileArgs[0]) {
+            const target = normalizePath(fileArgs[0], this.cwd);
+            if (!fileExists(project, target)) return fail(`${cmd}: "${fileArgs[0]}" tidak ditemukan.`);
+            sourceText = readFile(project, target) || '';
           }
-          const target = normalizePath(fileArgs[0], this.cwd);
-          if (!fileExists(project, target)) {
-            this.print(`${cmd}: "${fileArgs[0]}" tidak ditemukan.`, 'error');
-            return;
-          }
-          const allLines = (readFile(project, target) || '').split('\n');
-          const slice = cmd === 'head' ? allLines.slice(0, count) : allLines.slice(-count);
-          emit(slice.join('\n'));
+          if (sourceText === null) return fail(`Penggunaan: ${cmd} [-n jumlah] <file>`);
+          const allLines = sourceText.split('\n');
+          emit((cmd === 'head' ? allLines.slice(0, count) : allLines.slice(-count)).join('\n'));
           break;
         }
 
         case 'wc': {
-          if (!args[0]) {
-            this.print('Penggunaan: wc <nama-file>', 'error');
-            return;
+          const flags = args.filter((a) => a.startsWith('-'));
+          const fileArgs = args.filter((a) => !a.startsWith('-'));
+          const onlyLines = flags.some((f) => f.includes('l'));
+          const onlyWords = flags.some((f) => f.includes('w'));
+          const onlyChars = flags.some((f) => f.includes('c'));
+
+          const formatWc = (text, label) => {
+            const lines = text ? text.split('\n').length : 0;
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            const chars = text.length;
+            if (onlyLines) return `${lines}${label ? ' ' + label : ''}`;
+            if (onlyWords) return `${words}${label ? ' ' + label : ''}`;
+            if (onlyChars) return `${chars}${label ? ' ' + label : ''}`;
+            return `${lines} baris, ${words} kata, ${chars} karakter${label ? ` (${label})` : ''}`;
+          };
+
+          if (fileArgs.length === 0) {
+            if (stdinText === null) return fail('Penggunaan: wc [-l|-w|-c] <file>');
+            emit(formatWc(stdinText, ''));
+            break;
           }
-          const target = normalizePath(args[0], this.cwd);
-          if (!fileExists(project, target)) {
-            this.print(`wc: "${args[0]}" tidak ditemukan.`, 'error');
-            return;
+          for (const raw of fileArgs) {
+            const target = normalizePath(raw, this.cwd);
+            if (!fileExists(project, target)) return fail(`wc: "${raw}" tidak ditemukan.`);
+            emit(formatWc(readFile(project, target) || '', target));
           }
-          const text = readFile(project, target) || '';
-          const lineCount = text ? text.split('\n').length : 0;
-          const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-          emit(`${lineCount} baris, ${words} kata, ${text.length} karakter (${target})`);
           break;
         }
 
-        case 'echo': {
-          emit(args.join(' '));
+        case 'stat': {
+          if (!args[0]) return fail('Penggunaan: stat <file>');
+          const target = normalizePath(args[0], this.cwd);
+          if (!fileExists(project, target)) return fail(`stat: "${args[0]}" tidak ditemukan.`);
+          const content = readFile(project, target) || '';
+          const lang = getLanguageInfo(target);
+          emit([
+            `File   : ${target}`,
+            `Bahasa : ${lang.label}`,
+            `Ukuran : ${formatBytes(new Blob([content]).size)}`,
+            `Baris  : ${content ? content.split('\n').length : 0}`
+          ].join('\n'));
           break;
         }
+
+        case 'du': {
+          let totalBytes = 0;
+          const entries = Object.entries(project.files).sort((a, b) => a[0].localeCompare(b[0]));
+          entries.forEach(([p, content]) => {
+            const bytes = new Blob([content]).size;
+            totalBytes += bytes;
+            emit(`${formatBytes(bytes).padStart(9, ' ')}  ${p}`);
+          });
+          emit(`${formatBytes(totalBytes).padStart(9, ' ')}  TOTAL (${entries.length} file)`, 'info');
+          break;
+        }
+
+        case 'diff': {
+          if (args.length < 2) return fail('Penggunaan: diff <file1> <file2>');
+          const p1 = normalizePath(args[0], this.cwd);
+          const p2 = normalizePath(args[1], this.cwd);
+          if (!fileExists(project, p1)) return fail(`diff: "${args[0]}" tidak ditemukan.`);
+          if (!fileExists(project, p2)) return fail(`diff: "${args[1]}" tidak ditemukan.`);
+          const res = simpleLineDiff(readFile(project, p1), readFile(project, p2));
+          if (res.diffs === 0) {
+            emit('Kedua file identik (tidak ada perbedaan).', 'success');
+          } else {
+            emit(`Perbedaan ${p1} vs ${p2} (${res.diffs} baris berbeda):`, 'info');
+            res.lines.forEach((l) => emit(l.text, l.level));
+          }
+          break;
+        }
+
+        case 'echo':
+          emit(args.join(' '));
+          break;
 
         case 'rm': {
           const flags = args.filter((a) => a.startsWith('-'));
           const targets = args.filter((a) => !a.startsWith('-'));
           const recursive = flags.some((f) => f.includes('r') || f.includes('R'));
-          if (targets.length === 0) {
-            this.print('Penggunaan: rm [-r] <file-atau-folder>', 'error');
-            return;
-          }
+          const force = flags.some((f) => f.includes('f'));
+          if (targets.length === 0) return fail('Penggunaan: rm [-rf] <file-atau-folder>');
           for (const raw of targets) {
             const target = normalizePath(raw, this.cwd);
+            if (!fileExists(project, target) && !folderExists(project, target)) {
+              if (force) continue;
+              return fail(`rm: "${raw}" tidak ditemukan.`);
+            }
             if (!fileExists(project, target) && folderExists(project, target) && !recursive) {
-              this.print(`rm: "${raw}" adalah folder. Gunakan rm -r ${raw}`, 'error');
-              return;
+              return fail(`rm: "${raw}" adalah folder. Gunakan rm -r ${raw}`);
             }
             const removed = deleteNode(project, target);
             this.hooks.onFilesRemoved(removed);
@@ -653,10 +830,7 @@ export class TerminalController {
         }
 
         case 'mv': {
-          if (args.length < 2) {
-            this.print('Penggunaan: mv <asal> <tujuan>', 'error');
-            return;
-          }
+          if (args.length < 2) return fail('Penggunaan: mv <asal> <tujuan>');
           const src = normalizePath(args[0], this.cwd);
           let dst = normalizePath(args[1], this.cwd);
           if (folderExists(project, dst) && !fileExists(project, dst)) {
@@ -670,59 +844,273 @@ export class TerminalController {
         }
 
         case 'cp': {
-          if (args.length < 2) {
-            this.print('Penggunaan: cp <file-asal> <tujuan>', 'error');
-            return;
-          }
-          const src = normalizePath(args[0], this.cwd);
-          const dst = normalizePath(args[1], this.cwd);
-          const created = copyFile(project, src, dst);
+          if (args.length < 2) return fail('Penggunaan: cp <file-asal> <tujuan>');
+          const created = copyFile(project, normalizePath(args[0], this.cwd), normalizePath(args[1], this.cwd));
           this.hooks.onVfsChanged();
           emit(`Disalin ke ${created}`, 'success');
           break;
         }
 
+        // ---- Pipe-ready Text Processing Utilities ----
         case 'grep': {
-          if (!args[0]) {
-            this.print('Penggunaan: grep <kata-kunci> [file]', 'error');
-            return;
+          const flags = args.filter((a) => a.startsWith('-'));
+          const rest = args.filter((a) => !a.startsWith('-'));
+          if (!rest[0]) return fail('Penggunaan: grep [-i|-n|-v|-c] <pola> [file]');
+          const pattern = rest[0];
+          const ignoreCase = flags.some((f) => f.includes('i'));
+          const invert = flags.some((f) => f.includes('v'));
+          const countOnly = flags.some((f) => f.includes('c'));
+          const showNum = flags.some((f) => f.includes('n'));
+          const regex = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ignoreCase ? 'i' : '');
+
+          if (stdinText !== null && !rest[1]) {
+            const lines = stdinText.split('\n');
+            const hits = [];
+            lines.forEach((ln, idx) => {
+              const matched = regex.test(ln);
+              if (invert ? !matched : matched) {
+                hits.push(showNum ? `${idx + 1}:${ln}` : ln);
+              }
+            });
+            if (countOnly) emit(String(hits.length));
+            else if (hits.length > 0) emit(hits.join('\n'));
+            else return { code: 1, stdout: stdoutBuf };
+            break;
           }
-          const pattern = args[0];
-          const scopeFile = args[1] ? normalizePath(args[1], this.cwd) : null;
-          const matches = searchInProject(project, pattern, false).filter(
+
+          const scopeFile = rest[1] ? normalizePath(rest[1], this.cwd) : null;
+          const fileMatches = searchInProject(project, pattern, !ignoreCase).filter(
             (r) => !scopeFile || r.path === scopeFile
           );
-          if (matches.length === 0) {
-            emit(`Tidak ada kecocokan untuk "${pattern}".`, 'muted');
-          } else {
-            matches.forEach((res) => {
-              res.matches.forEach((m) => {
-                emit(`${res.path}:${m.line}: ${m.text.trim()}`);
-              });
-            });
+          let total = 0;
+          fileMatches.forEach((res) => {
+            total += res.matches.length;
+            if (!countOnly) {
+              res.matches.forEach((m) => emit(`${res.path}:${m.line}: ${m.text.trim()}`));
+            }
+          });
+          if (countOnly) emit(String(total));
+          else if (total === 0) emit(`Tidak ada kecocokan untuk "${pattern}".`, 'muted');
+          break;
+        }
+
+        case 'sort': {
+          const flags = args.filter((a) => a.startsWith('-'));
+          const fileArgs = args.filter((a) => !a.startsWith('-'));
+          const reverse = flags.some((f) => f.includes('r'));
+          const unique = flags.some((f) => f.includes('u'));
+          const numeric = flags.some((f) => f.includes('n'));
+
+          let source = stdinText;
+          if (fileArgs[0]) {
+            const t = normalizePath(fileArgs[0], this.cwd);
+            if (!fileExists(project, t)) return fail(`sort: "${fileArgs[0]}" tidak ditemukan.`);
+            source = readFile(project, t) || '';
           }
+          if (source === null) return fail('Penggunaan: sort [-r|-u|-n] <file>');
+          let lines = source.split('\n');
+          lines.sort((a, b) => (numeric ? (parseFloat(a) || 0) - (parseFloat(b) || 0) : a.localeCompare(b)));
+          if (reverse) lines.reverse();
+          if (unique) lines = [...new Set(lines)];
+          emit(lines.join('\n'));
+          break;
+        }
+
+        case 'uniq': {
+          const countMode = args.includes('-c');
+          const fileArg = args.find((a) => !a.startsWith('-'));
+          let source = stdinText;
+          if (fileArg) {
+            const t = normalizePath(fileArg, this.cwd);
+            if (!fileExists(project, t)) return fail(`uniq: "${fileArg}" tidak ditemukan.`);
+            source = readFile(project, t) || '';
+          }
+          if (source === null) return fail('Penggunaan: uniq [-c] <file>');
+          const lines = source.split('\n');
+          const out = [];
+          for (let i = 0; i < lines.length; i++) {
+            let count = 1;
+            while (i + 1 < lines.length && lines[i + 1] === lines[i]) {
+              count++;
+              i++;
+            }
+            out.push(countMode ? `${String(count).padStart(4, ' ')} ${lines[i]}` : lines[i]);
+          }
+          emit(out.join('\n'));
+          break;
+        }
+
+        case 'cut': {
+          let delim = ',';
+          let fields = [1];
+          let fileArg = null;
+          for (let i = 0; i < args.length; i++) {
+            if (args[i] === '-d' && args[i + 1]) { delim = args[++i]; }
+            else if (args[i] === '-f' && args[i + 1]) {
+              fields = args[++i].split(',').map((n) => Math.max(1, parseInt(n, 10) || 1));
+            } else if (!args[i].startsWith('-')) {
+              fileArg = args[i];
+            }
+          }
+          let source = stdinText;
+          if (fileArg) {
+            const t = normalizePath(fileArg, this.cwd);
+            if (!fileExists(project, t)) return fail(`cut: "${fileArg}" tidak ditemukan.`);
+            source = readFile(project, t) || '';
+          }
+          if (source === null) return fail('Penggunaan: cut -d "," -f 1,2 <file>');
+          const out = source.split('\n').map((ln) => {
+            const cols = ln.split(delim);
+            return fields.map((idx) => cols[idx - 1] ?? '').join(delim);
+          });
+          emit(out.join('\n'));
+          break;
+        }
+
+        case 'tr': {
+          if (args.length < 2 || stdinText === null) return fail('Penggunaan: echo "abc" | tr a-z A-Z');
+          const from = args[0];
+          const to = args[1];
+          let result = stdinText;
+          if (from === 'a-z' && to === 'A-Z') result = result.toUpperCase();
+          else if (from === 'A-Z' && to === 'a-z') result = result.toLowerCase();
+          else result = result.split(from).join(to);
+          emit(result);
+          break;
+        }
+
+        case 'sed': {
+          if (!args[0]) return fail('Penggunaan: sed "s/lama/baru/g" [file]');
+          const expr = args[0];
+          const m = expr.match(/^s\/(.+?)\/(.*)\/([gi]*)$/);
+          if (!m) return fail('Format sed yang didukung: s/pola/pengganti/g');
+          const re = new RegExp(m[1], m[3] || '');
+          let source = stdinText;
+          if (args[1]) {
+            const t = normalizePath(args[1], this.cwd);
+            if (!fileExists(project, t)) return fail(`sed: "${args[1]}" tidak ditemukan.`);
+            source = readFile(project, t) || '';
+          }
+          if (source === null) return fail('Berikan input lewat pipe atau nama file.');
+          emit(source.split('\n').map((ln) => ln.replace(re, m[2])).join('\n'));
+          break;
+        }
+
+        case 'nl': {
+          let source = stdinText;
+          if (args[0]) {
+            const t = normalizePath(args[0], this.cwd);
+            if (!fileExists(project, t)) return fail(`nl: "${args[0]}" tidak ditemukan.`);
+            source = readFile(project, t) || '';
+          }
+          if (source === null) return fail('Penggunaan: nl <file>');
+          emit(source.split('\n').map((ln, i) => `${String(i + 1).padStart(4, ' ')}  ${ln}`).join('\n'));
+          break;
+        }
+
+        case 'rev': {
+          const source = stdinText !== null ? stdinText : args.join(' ');
+          emit(source.split('\n').map((ln) => [...ln].reverse().join('')).join('\n'));
           break;
         }
 
         case 'find': {
           const q = (args[0] || '').toLowerCase();
-          const paths = Object.keys(project.files)
-            .sort()
-            .filter((p) => !q || p.toLowerCase().includes(q));
-          if (paths.length === 0) {
-            emit('Tidak ada file yang cocok.', 'muted');
-          } else {
-            paths.forEach((p) => emit(p));
+          const paths = Object.keys(project.files).sort().filter((p) => !q || p.toLowerCase().includes(q));
+          if (paths.length === 0) emit('Tidak ada file yang cocok.', 'muted');
+          else paths.forEach((p) => emit(p));
+          break;
+        }
+
+        // ---- Network, Crypto & Utility Tools ----
+        case 'calc': {
+          const expr = args.join(' ');
+          if (!expr) return fail('Penggunaan: calc "(15 + 25) * 2"');
+          if (/[^0-9+\-*/.%()\s^]/.test(expr)) return fail('calc hanya menerima angka dan operator matematika dasar.');
+          const normalized = expr.replace(/\^/g, '**');
+          const val = Function(`"use strict"; return (${normalized});`)();
+          emit(String(val));
+          break;
+        }
+
+        case 'base64': {
+          const decode = args.includes('-d') || args.includes('--decode');
+          const rest = args.filter((a) => a !== '-d' && a !== '--decode');
+          let input = stdinText;
+          if (rest.length > 0) {
+            const maybePath = normalizePath(rest[0], this.cwd);
+            input = fileExists(project, maybePath) ? readFile(project, maybePath) : rest.join(' ');
+          }
+          if (input === null) return fail('Penggunaan: base64 [-d] <teks-atau-file>');
+          emit(decode ? atob(input.trim()) : btoa(input));
+          break;
+        }
+
+        case 'sha256': {
+          let input = stdinText;
+          if (args.length > 0) {
+            const maybePath = normalizePath(args[0], this.cwd);
+            input = fileExists(project, maybePath) ? readFile(project, maybePath) : args.join(' ');
+          }
+          if (input === null) return fail('Penggunaan: sha256 <teks-atau-file>');
+          emit(await computeSha256(input));
+          break;
+        }
+
+        case 'curl': {
+          let method = 'GET';
+          let includeHeaders = false;
+          let body = null;
+          const reqHeaders = {};
+          let url = '';
+
+          for (let i = 0; i < args.length; i++) {
+            const a = args[i];
+            if ((a === '-X' || a === '--request') && args[i + 1]) {
+              method = args[++i].toUpperCase();
+            } else if ((a === '-H' || a === '--header') && args[i + 1]) {
+              const hdr = args[++i];
+              const idx = hdr.indexOf(':');
+              if (idx > 0) reqHeaders[hdr.slice(0, idx).trim()] = hdr.slice(idx + 1).trim();
+            } else if ((a === '-d' || a === '--data') && args[i + 1]) {
+              body = args[++i];
+              if (method === 'GET') method = 'POST';
+            } else if (a === '-i' || a === '--include') {
+              includeHeaders = true;
+            } else if (!a.startsWith('-')) {
+              url = a;
+            }
+          }
+
+          if (!url) return fail('Penggunaan: curl [-X POST] [-H "Content-Type: application/json"] [-d "{}"] <url>');
+          if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+          this.setRunning(true);
+          try {
+            const resp = await fetch(url, { method, headers: reqHeaders, body });
+            const text = await resp.text();
+            if (includeHeaders) {
+              emit(`HTTP ${resp.status} ${resp.statusText}`, resp.ok ? 'success' : 'warn');
+              resp.headers.forEach((v, k) => emit(`${k}: ${v}`, 'muted'));
+              emit('');
+            }
+            try {
+              emit(JSON.stringify(JSON.parse(text), null, 2));
+            } catch {
+              emit(text.slice(0, 6000));
+            }
+          } catch (err) {
+            return fail(`curl gagal: ${err.message}. (Catatan: server tujuan harus mengizinkan CORS untuk permintaan langsung dari browser.)`);
+          } finally {
+            this.setRunning(false);
           }
           break;
         }
 
+        // ---- IDE & File Operations ----
         case 'code':
         case 'edit': {
-          if (!args[0]) {
-            this.print('Penggunaan: code <nama-file>', 'error');
-            return;
-          }
+          if (!args[0]) return fail('Penggunaan: code <nama-file>');
           const target = normalizePath(args[0], this.cwd);
           if (!fileExists(project, target)) {
             writeFile(project, target, '');
@@ -735,12 +1123,8 @@ export class TerminalController {
 
         case 'format': {
           const target = normalizePath(args[0] || this.hooks.getActiveFile(), this.cwd);
-          if (!target || !fileExists(project, target)) {
-            this.print('File tidak ditemukan untuk dirapikan.', 'error');
-            return;
-          }
-          const lang = getLanguageInfo(target).id;
-          const formatted = formatCode(readFile(project, target), lang);
+          if (!target || !fileExists(project, target)) return fail('File tidak ditemukan untuk dirapikan.');
+          const formatted = formatCode(readFile(project, target), getLanguageInfo(target).id);
           writeFile(project, target, formatted);
           this.hooks.onVfsChanged(target);
           emit(`Kode ${target} berhasil dirapikan.`, 'success');
@@ -754,15 +1138,15 @@ export class TerminalController {
             if (fileExists(project, target)) {
               const lang = getLanguageInfo(target);
               if (lang.runnable === 'js') {
-                await this.runNodeFile(target, args.slice(1));
-                break;
+                const ok = await this.runNodeFile(target, args.slice(1), stdinText, emit);
+                return { code: ok ? 0 : 1, stdout: stdoutBuf };
               }
               if (lang.runnable === 'python') {
                 await this.runPythonFile(target);
                 break;
               }
               if (lang.runnable === 'sql') {
-                await this.runSqlFile(target);
+                await this.runSqlFile(target, emit);
                 break;
               }
               this.hooks.onOpenFile(target);
@@ -774,84 +1158,142 @@ export class TerminalController {
         }
 
         case 'json': {
-          const target = normalizePath(args[0] || this.hooks.getActiveFile(), this.cwd);
-          if (!target || !fileExists(project, target)) {
-            this.print('Penggunaan: json <file.json>', 'error');
-            return;
-          }
-          const parsed = JSON.parse(readFile(project, target));
-          emit(JSON.stringify(parsed, null, 2));
-          break;
-        }
-
-        case 'sql':
-        case 'sqlite': {
-          if (args.length === 0) {
-            this.print('Penggunaan: sql <file.sql> atau sql -e "SELECT 1 + 1 AS hasil;"', 'info');
-            return;
-          }
-          if (args[0] === '-e') {
-            const query = args.slice(1).join(' ');
-            if (!query) {
-              this.print('Penggunaan: sql -e "SELECT 1 + 1;"', 'error');
-              return;
+          let rawText = stdinText;
+          let keyPath = '';
+          if (args[0]) {
+            const maybePath = normalizePath(args[0], this.cwd);
+            if (fileExists(project, maybePath)) {
+              rawText = readFile(project, maybePath);
+              keyPath = args[1] || '';
+            } else if (stdinText !== null) {
+              keyPath = args[0];
+            } else {
+              return fail(`json: file "${args[0]}" tidak ditemukan.`);
             }
-            await this.runSqlQuery(query);
-          } else {
-            const target = normalizePath(args[0], this.cwd);
-            await this.runSqlFile(target);
+          }
+          if (rawText === null) return fail('Penggunaan: json <file.json> [key.subkey]');
+          const parsed = JSON.parse(rawText);
+          const result = queryJsonPath(parsed, keyPath);
+          emit(typeof result === 'string' ? result : JSON.stringify(result, null, 2));
+          break;
+        }
+
+        case 'sh':
+        case 'bash': {
+          if (!args[0]) return fail('Penggunaan: sh <file.sh>');
+          const target = normalizePath(args[0], this.cwd);
+          if (!fileExists(project, target)) return fail(`sh: "${args[0]}" tidak ditemukan.`);
+          const lines = (readFile(project, target) || '').split('\n');
+          for (const raw of lines) {
+            const clean = raw.trim();
+            if (!clean || clean.startsWith('#')) continue;
+            const rc = await this.execute(clean, { skipHistory: true });
+            if (rc !== 0) return { code: rc, stdout: stdoutBuf };
           }
           break;
         }
 
-        case 'node': {
-          if (args.length === 0) {
-            this.print('Penggunaan: node <file.js> atau node -e "console.log(1+1)"', 'info');
-            return;
+        // ---- Runtimes & Interactive REPLs ----
+        case 'node':
+        case 'ts': {
+          if (args.length === 0 && cmd === 'node') {
+            this.jsRepl = createJsReplSession();
+            this.replMode = 'js';
+            this.print('Masuk ke JavaScript REPL (variabel tersimpan antar baris). Ketik ".exit" atau Ctrl+C untuk keluar.', 'info');
+            this.hooks.onOutput();
+            break;
           }
           if (args[0] === '-e' || args[0] === '--eval') {
             const inlineCode = args.slice(1).join(' ');
-            if (!inlineCode) {
-              this.print('Penggunaan: node -e "console.log(2 + 2)"', 'error');
-              return;
-            }
-            await this.runNodeCode(inlineCode, []);
-          } else {
-            const target = normalizePath(args[0], this.cwd);
-            await this.runNodeFile(target, args.slice(1));
+            if (!inlineCode) return fail('Penggunaan: node -e "console.log(2 + 2)"');
+            const ok = await this.runNodeCode(inlineCode, [], this.cwd, stdinText, emit, cmd === 'ts');
+            return { code: ok ? 0 : 1, stdout: stdoutBuf };
           }
-          break;
-        }
-
-        case 'npm':
-        case 'npx': {
-          await this.runWebContainerCommand(cmd, args);
-          break;
+          if (!args[0]) return fail('Penggunaan: ts <file.ts>');
+          const target = normalizePath(args[0], this.cwd);
+          const ok = await this.runNodeFile(target, args.slice(1), stdinText, emit, cmd === 'ts' || target.endsWith('.ts') || target.endsWith('.tsx'));
+          return { code: ok ? 0 : 1, stdout: stdoutBuf };
         }
 
         case 'python':
         case 'python3':
         case 'py': {
           if (args.length === 0) {
-            this.print('Penggunaan: python <file.py> atau python -c "print(1+1)"', 'info');
-            return;
+            this.setRunning(true);
+            try {
+              const pyodide = await ensurePyodide((m, l) => this.print(m, l));
+              syncProjectToPyodide(pyodide, project, this.cwd);
+              this.pyReplNamespace = pyodide.globals.get('dict')();
+              this.replMode = 'python';
+              this.print('Masuk ke Python 3 REPL interaktif. Ketik "exit()" atau Ctrl+C untuk keluar.', 'info');
+            } finally {
+              this.setRunning(false);
+            }
+            break;
           }
           if (args[0] === '-c') {
-            const inlineCode = args.slice(1).join(' ');
-            await this.runPythonCode(inlineCode);
+            await this.runPythonCode(args.slice(1).join(' '));
           } else {
-            const target = normalizePath(args[0], this.cwd);
-            await this.runPythonFile(target);
+            await this.runPythonFile(normalizePath(args[0], this.cwd));
           }
           break;
         }
+
+        case 'pip': {
+          if (args[0] !== 'install' || !args[1]) {
+            return fail('Penggunaan: pip install <nama-paket> (menggunakan micropip Pyodide untuk paket pure-Python)');
+          }
+          const pkgs = args.slice(1).filter((a) => !a.startsWith('-'));
+          this.setRunning(true);
+          try {
+            const pyodide = await ensurePyodide((m, l) => this.print(m, l));
+            this.print(`Mengunduh & memasang paket Python: ${pkgs.join(', ')}...`, 'info');
+            await pyodide.loadPackage('micropip');
+            const micropip = pyodide.pyimport('micropip');
+            await micropip.install(pkgs);
+            this.print(`Berhasil memasang: ${pkgs.join(', ')}.`, 'success');
+          } catch (err) {
+            return fail(`pip gagal: ${err.message || err}`);
+          } finally {
+            this.setRunning(false);
+          }
+          break;
+        }
+
+        case 'sql':
+        case 'sqlite': {
+          if (args.length === 0) {
+            this.setRunning(true);
+            try {
+              this.sqlRepl = await createSqlReplSession((m, l) => this.print(m, l));
+              this.replMode = 'sql';
+              this.print('Masuk ke SQLite REPL interaktif (database persisten selama sesi). Gunakan ".tables", ".schema", atau ".exit".', 'info');
+            } finally {
+              this.setRunning(false);
+            }
+            break;
+          }
+          if (args[0] === '-e') {
+            const query = args.slice(1).join(' ');
+            if (!query) return fail('Penggunaan: sql -e "SELECT 1 + 1 AS hasil;"');
+            await this.runSqlQuery(query, emit);
+          } else {
+            await this.runSqlFile(normalizePath(args[0], this.cwd), emit);
+          }
+          break;
+        }
+
+        case 'npm':
+        case 'npx':
+          await this.runWebContainerCommand(cmd, args);
+          break;
 
         case 'git': {
           const sub = (args[0] || '').toLowerCase();
           if (!sub || sub === 'status') {
             if (!project.github?.owner) {
               emit('Proyek ini belum terhubung ke GitHub. Buka panel GitHub di sidebar kiri untuk Clone atau hubungkan repo.', 'info');
-              return;
+              break;
             }
             const diff = computeGitChanges(project);
             emit(`Repo: ${project.github.owner}/${project.github.repo} (branch: ${project.github.branch})`, 'info');
@@ -865,49 +1307,37 @@ export class TerminalController {
             break;
           }
           if (sub === 'clone') {
-            if (!args[1]) {
-              this.print('Penggunaan: git clone <owner/repo> [branch]', 'error');
-              return;
-            }
+            if (!args[1]) return fail('Penggunaan: git clone <owner/repo> [branch]');
             if (this.hooks.onGitClone) {
               await this.hooks.onGitClone(args[1], args[2] || '', (m) => this.print(m, 'info'));
             }
             break;
           }
-          emit('Perintah git di terminal: "git status" dan "git clone <owner/repo>". Untuk Commit & Push, gunakan panel GitHub di sidebar.', 'info');
+          emit('Perintah git di terminal: "git status" dan "git clone <owner/repo>". Untuk Commit & Push, buka panel GitHub di sidebar.', 'info');
           break;
         }
 
-        default: {
-          this.print(`Perintah "${cmd}" tidak dikenal. Ketik "help" untuk melihat daftar perintah.`, 'error');
-          return;
-        }
-      }
-
-      if (redirectMode && redirectTarget) {
-        const dst = normalizePath(redirectTarget, this.cwd);
-        const textOut = captured.join('\n') + (captured.length ? '\n' : '');
-        const prev = redirectMode === '>>' && fileExists(project, dst) ? readFile(project, dst) : '';
-        writeFile(project, dst, prev + textOut);
-        this.hooks.onVfsChanged(dst);
+        default:
+          return fail(`Perintah "${cmd}" tidak dikenal. Ketik "help" untuk daftar perintah.`);
       }
     } catch (err) {
-      this.print(`Error: ${err.message || err}`, 'error');
+      return fail(`Error: ${err.message || err}`);
     }
+
+    return { code: 0, stdout: stdoutBuf };
   }
 
   async runWebContainerCommand(cmd, args) {
     const project = this.hooks.getProject();
     if (!isWebContainerSupported()) {
       this.print(
-        `Perintah "${cmd}" membutuhkan mode WebContainer (isolasi cross-origin COOP/COEP). Deploy proyek Codefy secara gratis ke Vercel (vercel.json sudah tersedia) atau Cloudflare Pages (_headers sudah tersedia) agar npm dan Node.js penuh aktif di browser.`,
+        `Perintah "${cmd}" membutuhkan WebContainer (header COOP/COEP). Deploy gratis ke Vercel (vercel.json sudah siap) atau Cloudflare Pages (_headers sudah siap) agar npm dan Node.js penuh aktif.`,
         'warn'
       );
       return;
     }
 
-    this.isRunning = true;
-    this.hooks.onStatusChange(true);
+    this.setRunning(true);
     try {
       const code = await runInWebContainer(
         cmd,
@@ -921,70 +1351,73 @@ export class TerminalController {
           }
         }
       );
-      if (code === 0) this.print(`Selesai (exit code 0).`, 'success');
-      else this.print(`Proses berakhir dengan exit code ${code}.`, 'warn');
+      this.print(code === 0 ? 'Selesai (exit code 0).' : `Proses berakhir dengan exit code ${code}.`, code === 0 ? 'success' : 'warn');
     } catch (err) {
       this.print(err.message || String(err), 'error');
     } finally {
-      this.isRunning = false;
-      this.hooks.onStatusChange(false);
+      this.setRunning(false);
     }
   }
 
   async bootNodeContainer() {
     const project = this.hooks.getProject();
-    this.isRunning = true;
-    this.hooks.onStatusChange(true);
+    this.setRunning(true);
     try {
       await bootWebContainer(project.files, (msg, lvl) => this.print(msg, lvl));
     } catch (err) {
       this.print(err.message || String(err), 'warn');
     } finally {
-      this.isRunning = false;
-      this.hooks.onStatusChange(false);
+      this.setRunning(false);
     }
   }
 
-  async runSqlFile(path) {
+  async runSqlFile(path, emit = (t, l) => this.print(t, l)) {
     const project = this.hooks.getProject();
     if (!fileExists(project, path)) {
       this.print(`sql: file "${path}" tidak ditemukan.`, 'error');
       return;
     }
-    await this.runSqlQuery(readFile(project, path));
+    await this.runSqlQuery(readFile(project, path), emit);
   }
 
-  async runSqlQuery(sqlText) {
-    this.isRunning = true;
-    this.hooks.onStatusChange(true);
+  async runSqlQuery(sqlText, emit = (t, l) => this.print(t, l)) {
+    this.setRunning(true);
     try {
       const res = await runSqlScript(sqlText, (msg, lvl) => this.print(msg, lvl));
-      res.tables.forEach((tbl) => this.print(tbl.ascii, 'stdout'));
+      res.tables.forEach((tbl) => emit(tbl.ascii, 'stdout'));
       this.print(res.summary, 'success');
     } catch (err) {
       this.print(`SQL Error: ${err.message || err}`, 'error');
     } finally {
-      this.isRunning = false;
-      this.hooks.onStatusChange(false);
+      this.setRunning(false);
     }
   }
 
-  async runNodeFile(path, argv = []) {
+  async runNodeFile(path, argv = [], stdinText = '', emit = (t, l) => this.print(t, l), isTs = false) {
     const project = this.hooks.getProject();
     if (!fileExists(project, path)) {
       this.print(`node: file "${path}" tidak ditemukan.`, 'error');
-      return;
+      return false;
     }
-    await this.runNodeCode(readFile(project, path), [path, ...argv]);
+    const baseDir = getParentDir(path);
+    return this.runNodeCode(readFile(project, path), [path, ...argv], baseDir, stdinText, emit, isTs);
   }
 
-  async runNodeCode(code, argv = []) {
+  async runNodeCode(code, argv = [], baseDir = '', stdinText = '', emit = (t, l) => this.print(t, l), isTs = false) {
     const project = this.hooks.getProject();
-    this.isRunning = true;
-    this.hooks.onStatusChange(true);
+    this.setRunning(true);
     try {
-      const result = await runSandboxedJs(code, { ...project.files }, this.cwd, argv);
-      result.logs.forEach((item) => this.print(item.text, item.level));
+      const result = await runSandboxedJs({
+        code,
+        files: { ...project.files },
+        cwd: this.cwd,
+        baseDir: baseDir || this.cwd,
+        argv,
+        env: { ...this.env },
+        stdin: stdinText || '',
+        isTypeScript: isTs
+      });
+      result.logs.forEach((item) => emit(item.text, item.level));
       if (result.error) {
         this.print(result.error, 'error');
       }
@@ -998,9 +1431,9 @@ export class TerminalController {
         }
         if (changed) this.hooks.onVfsChanged();
       }
+      return result.ok;
     } finally {
-      this.isRunning = false;
-      this.hooks.onStatusChange(false);
+      this.setRunning(false);
     }
   }
 
@@ -1015,40 +1448,122 @@ export class TerminalController {
 
   async runPythonCode(code) {
     const project = this.hooks.getProject();
-    this.isRunning = true;
-    this.hooks.onStatusChange(true);
+    this.setRunning(true);
     try {
       const pyodide = await ensurePyodide((msg, lvl) => this.print(msg, lvl));
-      const root = '/workspace';
-      try { pyodide.FS.mkdir(root); } catch (e) {}
-
-      const ensureDirs = (relPath) => {
-        const parts = relPath.split('/');
-        parts.pop();
-        let cur = root;
-        for (const p of parts) {
-          cur += '/' + p;
-          try { pyodide.FS.mkdir(cur); } catch (e) {}
-        }
-      };
-
-      for (const [fPath, content] of Object.entries(project.files)) {
-        ensureDirs(fPath);
-        pyodide.FS.writeFile(`${root}/${fPath}`, content);
-      }
-
-      const workDir = this.cwd ? `${root}/${this.cwd}` : root;
-      try { pyodide.FS.chdir(workDir); } catch (e) { pyodide.FS.chdir(root); }
-
+      syncProjectToPyodide(pyodide, project, this.cwd);
       pyodide.setStdout({ batched: (str) => this.print(str, 'stdout') });
       pyodide.setStderr({ batched: (str) => this.print(str, 'error') });
-
       await pyodide.runPythonAsync(code);
     } catch (err) {
       this.print(err.message || String(err), 'error');
     } finally {
-      this.isRunning = false;
-      this.hooks.onStatusChange(false);
+      this.setRunning(false);
     }
+  }
+}
+
+// =========================================================
+// Multi-Session Terminal Manager (VS Code style tabs)
+// =========================================================
+export class TerminalController {
+  constructor(hooks) {
+    this.hooks = hooks;
+    this.history = loadSharedHistory();
+    this.historyIndex = this.history.length;
+    this.sessionSeq = 1;
+    this.sessions = [];
+    this.activeSessionId = null;
+    this.createSession();
+  }
+
+  recordHistory(cmd) {
+    if (this.history[this.history.length - 1] !== cmd) {
+      this.history.push(cmd);
+      if (this.history.length > 150) this.history.shift();
+      saveSharedHistory(this.history);
+    }
+    this.historyIndex = this.history.length;
+  }
+
+  clearHistory() {
+    this.history = [];
+    this.historyIndex = 0;
+    saveSharedHistory([]);
+  }
+
+  createSession(customName = null) {
+    const id = 'term_' + this.sessionSeq;
+    const name = customName || `Shell ${this.sessionSeq}`;
+    this.sessionSeq++;
+    const session = new TerminalSession(id, name, this);
+    this.sessions.push(session);
+    this.activeSessionId = id;
+    session.resetForProject();
+    this.hooks.onOutput();
+    return session;
+  }
+
+  getActiveSession() {
+    return this.sessions.find((s) => s.id === this.activeSessionId) || this.sessions[0];
+  }
+
+  switchSession(id) {
+    if (this.sessions.some((s) => s.id === id)) {
+      this.activeSessionId = id;
+      this.hooks.onOutput();
+    }
+  }
+
+  closeSession(id) {
+    if (this.sessions.length <= 1) return;
+    const idx = this.sessions.findIndex((s) => s.id === id);
+    if (idx === -1) return;
+    this.sessions[idx].destroy();
+    this.sessions.splice(idx, 1);
+    if (this.activeSessionId === id) {
+      this.activeSessionId = this.sessions[Math.max(0, idx - 1)].id;
+    }
+    this.hooks.onOutput();
+  }
+
+  get lines() {
+    return this.getActiveSession().lines;
+  }
+
+  get replMode() {
+    return this.getActiveSession().replMode;
+  }
+
+  getPromptLabel() {
+    return this.getActiveSession().getPromptLabel();
+  }
+
+  getLiveSuggestions(rawInput) {
+    return this.getActiveSession().getLiveSuggestions(rawInput);
+  }
+
+  applyAutocomplete(rawInput, chosen = null) {
+    return this.getActiveSession().applyAutocomplete(rawInput, chosen);
+  }
+
+  exitRepl() {
+    this.getActiveSession().exitRepl();
+  }
+
+  clear() {
+    this.getActiveSession().clear();
+  }
+
+  resetForProject() {
+    this.sessions.forEach((s) => s.resetForProject());
+  }
+
+  execute(rawLine) {
+    return this.getActiveSession().execute(rawLine);
+  }
+
+  bootNodeContainer() {
+    return this.getActiveSession().bootNodeContainer();
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'codefy-shell-v2';
+const CACHE_NAME = 'codefy-shell-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -10,8 +10,10 @@ const SHELL_ASSETS = [
   './js/formatter.js',
   './js/github.js',
   './js/highlighter.js',
+  './js/js-runtime.js',
   './js/languages.js',
   './js/preview.js',
+  './js/shell-parser.js',
   './js/sql-runner.js',
   './js/storage.js',
   './js/templates.js',

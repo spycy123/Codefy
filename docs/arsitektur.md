@@ -32,8 +32,10 @@ pocket-code/
     ├── formatter.js        # Perapi kode (HTML, CSS, JS/TS, JSON)
     ├── diagnostics.js      # Pemeriksaan masalah sintaks & referensi HTML lokal
     ├── preview.js          # Bundler HTML multi-file, Markdown/SVG renderer, Console bridge
-    ├── terminal.js         # Parser shell interaktif, JS sandbox, Pyodide loader, Git/SQL/npm
-    ├── sql-runner.js       # Runtime SQLite on-demand via sql.js WebAssembly
+    ├── shell-parser.js     # Parser shell (pipe |, chain &&/||/;, $VAR, glob *, redir >)
+    ├── js-runtime.js       # Sandbox JS/TS (require() lokal, fs, path, Buffer, JS REPL)
+    ├── terminal.js         # Multi-sesi TerminalController, 45+ perintah, REPL & Pyodide/pip
+    ├── sql-runner.js       # Runtime SQLite on-demand & SQL REPL via sql.js WebAssembly
     ├── webcontainer.js     # Integrasi WebContainer API untuk Node.js & npm penuh
     ├── github.js           # Klien GitHub REST & Git Data API (Clone, Diff, Commit, Push)
     ├── cloud.js            # Share Link gzip (#share=...) & klien Supabase Auth/PostgREST

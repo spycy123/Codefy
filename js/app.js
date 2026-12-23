@@ -180,6 +180,13 @@ const cloudStatusMsgEl = $('cloud-status-msg');
 
 const bottomPanel = $('bottom-panel');
 const panelResizer = $('panel-resizer');
+const termSessionsListEl = $('term-sessions-list');
+const termReplBadgeEl = $('term-repl-badge');
+const btnExitRepl = $('btn-exit-repl');
+const termFilterBar = $('term-filter-bar');
+const terminalFilterInput = $('terminal-filter-input');
+const terminalSuggestionsEl = $('terminal-suggestions');
+const btnDockMaximize = $('btn-dock-maximize');
 const terminalOutputEl = $('terminal-output');
 const terminalForm = $('terminal-form');
 const terminalPromptEl = $('terminal-prompt');
@@ -1027,11 +1034,13 @@ function updateRunButtonLabel() {
   const activeFile = getActiveFile();
   const lang = getLanguageInfo(activeFile);
   if (lang.runnable === 'js') {
-    btnRunLabel.textContent = 'Run JS';
+    btnRunLabel.textContent = lang.id === 'ts' ? 'Run TS' : 'Run JS';
   } else if (lang.runnable === 'python') {
     btnRunLabel.textContent = 'Run Python';
   } else if (lang.runnable === 'sql') {
     btnRunLabel.textContent = 'Run SQL';
+  } else if (lang.runnable === 'sh') {
+    btnRunLabel.textContent = 'Run Shell';
   } else if (lang.runnable === 'json') {
     btnRunLabel.textContent = 'Cek JSON';
   } else {
@@ -1383,6 +1392,12 @@ async function runActiveTarget() {
     return;
   }
 
+  if (lang.runnable === 'sh') {
+    openTerminalPanel();
+    await terminal.execute(`sh ${activeFile}`);
+    return;
+  }
+
   if (lang.runnable === 'json') {
     openTerminalPanel();
     await terminal.execute(`json ${activeFile}`);
@@ -1401,14 +1416,137 @@ async function runActiveTarget() {
 // =========================================================
 // Terminal, Console & Diagnostics Rendering
 // =========================================================
+function appendTerminalLineContent(container, text) {
+  const project = getActiveProject();
+  // Detect clickable path:line patterns (e.g. js/main.js:12) referencing existing project files
+  const refRe = /([A-Za-z0-9_./-]+\.[A-Za-z0-9]+):(\d+)/g;
+  let lastIdx = 0;
+  let match;
+  let foundAny = false;
+
+  while ((match = refRe.exec(text)) !== null) {
+    const candidatePath = normalizePath(match[1]);
+    const lineNum = parseInt(match[2], 10);
+    if (!fileExists(project, candidatePath)) continue;
+
+    foundAny = true;
+    if (match.index > lastIdx) {
+      container.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+    }
+    const linkBtn = document.createElement('button');
+    linkBtn.type = 'button';
+    linkBtn.className = 'term-link';
+    linkBtn.textContent = match[0];
+    linkBtn.title = `Buka ${candidatePath} baris ${lineNum}`;
+    linkBtn.addEventListener('click', () => {
+      openFile(candidatePath, lineNum);
+      if (isMobileViewport()) setMobileView('editor');
+    });
+    container.appendChild(linkBtn);
+    lastIdx = match.index + match[0].length;
+  }
+
+  if (!foundAny) {
+    container.textContent = text;
+  } else if (lastIdx < text.length) {
+    container.appendChild(document.createTextNode(text.slice(lastIdx)));
+  }
+}
+
+function renderTerminalSessions() {
+  termSessionsListEl.innerHTML = '';
+  terminal.sessions.forEach((sess) => {
+    const isActive = sess.id === terminal.activeSessionId;
+    const wrap = document.createElement('div');
+    wrap.className = 'term-session-tab' + (isActive ? ' active' : '');
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'term-session-btn';
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(isActive));
+    btn.textContent = sess.replMode ? `${sess.name} (${sess.replMode})` : sess.name;
+    btn.addEventListener('click', () => {
+      terminal.switchSession(sess.id);
+      terminalInput.focus();
+    });
+    wrap.appendChild(btn);
+
+    if (terminal.sessions.length > 1) {
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'term-session-close';
+      closeBtn.setAttribute('aria-label', `Tutup ${sess.name}`);
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        terminal.closeSession(sess.id);
+      });
+      wrap.appendChild(closeBtn);
+    }
+
+    termSessionsListEl.appendChild(wrap);
+  });
+
+  const repl = terminal.replMode;
+  if (repl) {
+    termReplBadgeEl.textContent = `${repl.toUpperCase()} REPL`;
+    termReplBadgeEl.classList.remove('hidden');
+    btnExitRepl.classList.remove('hidden');
+  } else {
+    termReplBadgeEl.classList.add('hidden');
+    btnExitRepl.classList.add('hidden');
+  }
+}
+
+function renderTerminalSuggestions() {
+  const raw = terminalInput.value;
+  const list = raw.trim() ? terminal.getLiveSuggestions(raw) : [];
+  terminalSuggestionsEl.innerHTML = '';
+
+  if (list.length === 0) {
+    terminalSuggestionsEl.classList.add('hidden');
+    return;
+  }
+
+  terminalSuggestionsEl.classList.remove('hidden');
+  list.forEach((item) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'term-suggest-btn';
+    btn.textContent = item;
+    btn.addEventListener('click', () => {
+      const res = terminal.applyAutocomplete(terminalInput.value, item);
+      terminalInput.value = res.value;
+      renderTerminalSuggestions();
+      terminalInput.focus();
+    });
+    terminalSuggestionsEl.appendChild(btn);
+  });
+}
+
 function renderTerminal() {
-  terminalPromptEl.textContent = `${terminal.getPromptPath()} $`;
+  renderTerminalSessions();
+  terminalPromptEl.textContent = terminal.getPromptLabel();
   terminalOutputEl.innerHTML = '';
 
-  terminal.lines.forEach((line) => {
+  const filterText = (terminalFilterInput?.value || '').trim().toLowerCase();
+  const visibleLines = filterText
+    ? terminal.lines.filter((l) => l.text.toLowerCase().includes(filterText))
+    : terminal.lines;
+
+  if (visibleLines.length === 0 && filterText) {
+    const empty = document.createElement('div');
+    empty.className = 'dock-empty';
+    empty.textContent = `Tidak ada baris output yang cocok dengan "${filterText}".`;
+    terminalOutputEl.appendChild(empty);
+    return;
+  }
+
+  visibleLines.forEach((line) => {
     const div = document.createElement('div');
     div.className = `term-line ${line.level}`;
-    div.textContent = line.text;
+    appendTerminalLineContent(div, line.text);
     terminalOutputEl.appendChild(div);
   });
 
@@ -2396,6 +2534,44 @@ function bindEvents() {
     btn.addEventListener('click', () => setDockTab(btn.dataset.dock));
   });
   $('btn-close-dock').addEventListener('click', () => setDockOpen(false));
+  btnDockMaximize.addEventListener('click', () => {
+    const isMax = bottomPanel.classList.toggle('maximized');
+    btnDockMaximize.setAttribute('aria-pressed', String(isMax));
+  });
+  $('btn-new-terminal').addEventListener('click', () => {
+    terminal.createSession();
+    terminalInput.focus();
+  });
+  btnExitRepl.addEventListener('click', () => {
+    terminal.exitRepl();
+    renderTerminalSuggestions();
+    terminalInput.focus();
+  });
+  $('btn-term-search-toggle').addEventListener('click', () => {
+    const hidden = termFilterBar.classList.toggle('hidden');
+    if (!hidden) {
+      terminalFilterInput.focus();
+    } else {
+      terminalFilterInput.value = '';
+      renderTerminal();
+    }
+  });
+  $('btn-term-filter-close').addEventListener('click', () => {
+    termFilterBar.classList.add('hidden');
+    terminalFilterInput.value = '';
+    renderTerminal();
+    terminalInput.focus();
+  });
+  terminalFilterInput.addEventListener('input', () => renderTerminal());
+  $('btn-term-copy').addEventListener('click', async () => {
+    const text = terminal.lines.map((l) => l.text).join('\n');
+    if (!text) {
+      showToast('Output terminal masih kosong.');
+      return;
+    }
+    await copyText(text);
+    showToast('Output terminal disalin.');
+  });
   $('btn-clear-dock').addEventListener('click', () => {
     if (activeDock === 'terminal') {
       terminal.clear();
@@ -2409,32 +2585,54 @@ function bindEvents() {
     }
   });
 
-  // Terminal form & shortcuts
+  // Terminal form, live suggestions & shortcuts
   terminalForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const cmd = terminalInput.value;
     terminalInput.value = '';
+    renderTerminalSuggestions();
     await terminal.execute(cmd);
     terminalInput.focus();
   });
 
+  terminalInput.addEventListener('input', () => renderTerminalSuggestions());
+
   terminalInput.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      terminal.clear();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && terminalInput.selectionStart === terminalInput.selectionEnd) {
+      e.preventDefault();
+      if (terminal.replMode) {
+        terminal.exitRepl();
+      } else if (terminalInput.value) {
+        terminal.getActiveSession().print(`${terminal.getPromptLabel()} ${terminalInput.value}^C`, 'muted');
+        terminalInput.value = '';
+      }
+      renderTerminalSuggestions();
+      return;
+    }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (terminal.history.length === 0) return;
       terminal.historyIndex = Math.max(0, terminal.historyIndex - 1);
       terminalInput.value = terminal.history[terminal.historyIndex] || '';
+      renderTerminalSuggestions();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (terminal.history.length === 0) return;
       terminal.historyIndex = Math.min(terminal.history.length, terminal.historyIndex + 1);
       terminalInput.value = terminal.history[terminal.historyIndex] || '';
+      renderTerminalSuggestions();
     } else if (e.key === 'Tab') {
       e.preventDefault();
-      const res = terminal.getAutocomplete(terminalInput.value);
+      const res = terminal.applyAutocomplete(terminalInput.value);
       terminalInput.value = res.value;
+      renderTerminalSuggestions();
       if (res.suggestions.length > 1) {
-        terminal.print(res.suggestions.join('   '), 'muted');
+        terminal.getActiveSession().print(res.suggestions.join('   '), 'muted');
       }
     }
   });
@@ -2446,17 +2644,24 @@ function bindEvents() {
       await terminal.execute(btn.dataset.cmd);
     } else if (btn.dataset.fill) {
       terminalInput.value = btn.dataset.fill;
+      renderTerminalSuggestions();
+      terminalInput.focus();
+    } else if (btn.dataset.insert) {
+      terminalInput.value += btn.dataset.insert;
+      renderTerminalSuggestions();
       terminalInput.focus();
     } else if (btn.dataset.action === 'hist-up') {
       if (terminal.history.length > 0) {
         terminal.historyIndex = Math.max(0, terminal.historyIndex - 1);
         terminalInput.value = terminal.history[terminal.historyIndex] || '';
+        renderTerminalSuggestions();
         terminalInput.focus();
       }
     } else if (btn.dataset.action === 'tab-complete') {
-      const res = terminal.getAutocomplete(terminalInput.value);
+      const res = terminal.applyAutocomplete(terminalInput.value);
       terminalInput.value = res.value;
-      if (res.suggestions.length > 1) terminal.print(res.suggestions.join('   '), 'muted');
+      renderTerminalSuggestions();
+      if (res.suggestions.length > 1) terminal.getActiveSession().print(res.suggestions.join('   '), 'muted');
       terminalInput.focus();
     }
   });

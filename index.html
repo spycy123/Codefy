@@ -447,22 +447,57 @@
 
                 <div class="panel-actions">
                   <span id="terminal-running-indicator" class="running-indicator hidden">Menjalankan...</span>
+                  <button id="btn-term-search-toggle" class="mini-icon-btn" type="button" aria-label="Filter output terminal" title="Filter Output Terminal">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                      <circle cx="11" cy="11" r="7"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                  </button>
+                  <button id="btn-term-copy" class="mini-btn hide-xs" type="button" title="Salin seluruh output terminal">Salin</button>
                   <button id="btn-clear-dock" class="mini-btn" type="button">Bersihkan</button>
+                  <button id="btn-dock-maximize" class="mini-icon-btn hide-xs" type="button" aria-label="Perbesar atau kembalikan tinggi panel" aria-pressed="false" title="Perbesar / Kembalikan Panel">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="18 15 12 9 6 15"></polyline>
+                    </svg>
+                  </button>
                   <button id="btn-close-dock" class="mini-icon-btn hide-xs" type="button" aria-label="Tutup panel bawah" title="Tutup Panel">×</button>
                 </div>
               </div>
 
               <!-- DOCK 1: INTERACTIVE TERMINAL -->
               <div class="dock-view" id="dock-terminal">
+                <!-- Multi-Session Terminal Tabs + REPL Status -->
+                <div class="term-sessions-bar" id="term-sessions-bar">
+                  <div class="term-sessions-list" id="term-sessions-list" role="tablist" aria-label="Sesi terminal aktif"></div>
+                  <div class="term-sessions-right">
+                    <span id="term-repl-badge" class="term-repl-badge hidden">REPL</span>
+                    <button id="btn-exit-repl" class="mini-btn hidden" type="button">Keluar REPL</button>
+                    <button id="btn-new-terminal" class="mini-btn" type="button" aria-label="Buka sesi terminal baru" title="Terminal Baru">+ Shell</button>
+                  </div>
+                </div>
+
+                <!-- Optional Output Filter Bar -->
+                <div class="term-filter-bar hidden" id="term-filter-bar">
+                  <label for="terminal-filter-input" class="sr-only">Filter output terminal</label>
+                  <input id="terminal-filter-input" class="text-input compact" type="search" placeholder="Filter baris output terminal..." autocomplete="off" />
+                  <button id="btn-term-filter-close" class="mini-icon-btn" type="button" aria-label="Tutup filter terminal">×</button>
+                </div>
+
                 <div class="terminal-output" id="terminal-output" role="log" aria-live="polite" aria-label="Output terminal"></div>
+
+                <!-- Dynamic Live Autocomplete Suggestions -->
+                <div class="terminal-suggestions hidden" id="terminal-suggestions" aria-label="Saran pelengkapan otomatis"></div>
+
                 <div class="terminal-shortcuts" id="terminal-shortcuts" aria-label="Pintasan perintah terminal">
-                  <button type="button" class="term-chip" data-cmd="ls">ls</button>
+                  <button type="button" class="term-chip" data-cmd="ls -l">ls -l</button>
                   <button type="button" class="term-chip" data-cmd="tree">tree</button>
                   <button type="button" class="term-chip" data-fill="node ">node</button>
                   <button type="button" class="term-chip" data-fill="python ">python</button>
                   <button type="button" class="term-chip" data-fill="sql ">sql</button>
+                  <button type="button" class="term-chip" data-fill="curl ">curl</button>
+                  <button type="button" class="term-chip" data-insert=" | ">|</button>
+                  <button type="button" class="term-chip" data-insert=" && ">&amp;&amp;</button>
                   <button type="button" class="term-chip" data-cmd="git status">git status</button>
-                  <button type="button" class="term-chip" data-cmd="runtime">runtime</button>
                   <button type="button" class="term-chip" data-cmd="help">help</button>
                   <button type="button" class="term-chip" data-action="hist-up">Prev</button>
                   <button type="button" class="term-chip" data-action="tab-complete">Tab</button>
@@ -473,7 +508,7 @@
                     id="terminal-input"
                     class="terminal-input"
                     type="text"
-                    placeholder="Ketik perintah (ls, node, python, sql, git status, help)..."
+                    placeholder="Ketik perintah (pipe |, &&, node, python, sql, curl, help)..."
                     autocomplete="off"
                     autocapitalize="off"
                     autocorrect="off"

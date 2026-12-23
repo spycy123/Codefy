@@ -48,40 +48,38 @@ Pada layar di bawah `640px`, Codefy beralih ke mode workbench mobile dengan bila
 
 ---
 
-## 4. Daftar Perintah Terminal
+## 4. Daftar Perintah Terminal (Power Shell)
 
-Terminal Codefy terhubung langsung ke sistem file proyek (VFS). Mendukung tombol panah `Atas`/`Bawah` untuk riwayat perintah, `Tab` untuk melengkapi nama perintah/file, serta pengalihan output `>` dan `>>`.
+Terminal Codefy mendukung **multi-sesi tab** (`+ Shell`), filter pencarian output, tombol salin output, perbesar/kembalikan tinggi panel, riwayat persisten lintas reload, saran pelengkapan otomatis sekali ketuk, tautan `path:line` yang bisa diklik langsung ke editor, `Ctrl+L` (bersihkan), dan `Ctrl+C` (batalkan / keluar REPL).
 
-### Perintah File & Folder
-- `ls`, `ls -l [folder]` : tampilkan isi folder
-- `cd <folder>`, `cd ..`, `cd ~` : pindah folder kerja
-- `pwd` : tampilkan folder kerja saat ini
-- `tree [folder]` : tampilkan struktur proyek berbentuk pohon
-- `mkdir <folder>` : buat folder baru
-- `touch <file>` : buat file kosong baru
-- `cat <file>` : tampilkan isi file
-- `head [-n N] <file>`, `tail [-n N] <file>` : lihat baris awal atau akhir file
-- `wc <file>` : hitung baris, kata, dan karakter
-- `echo "teks" > file.txt` : tulis teks ke file (`>>` untuk menambah di akhir)
-- `mv <asal> <tujuan>` : pindahkan atau ganti nama
-- `cp <asal> <tujuan>` : salin file
-- `rm [-r] <path>` : hapus file atau folder (`-r` untuk folder)
-- `grep <kata> [file]` : cari teks di seluruh proyek atau satu file
-- `find [kata]` : cari file berdasarkan nama
+### Komposisi Shell (Pipe, Chain, Variabel, Glob, Alias, Script)
+- **Pipe (`|`):** `cat js/main.js | grep count | wc -l`
+- **Chaining (`&&`, `||`, `;`):** `mkdir demo && cd demo && touch app.js`
+- **Redirection (`>`, `>>`):** `echo "baris 1" > log.txt && echo "baris 2" >> log.txt`
+- **Variabel Lingkungan (`export`, `unset`, `env`):** `export NAMA=Codefy && echo "Halo $NAMA"`
+- **Glob (`*`, `?`):** `ls js/*.js` atau `wc data/*.json`
+- **Alias (`alias`, `unalias`):** `ll` (`ls -l`), `la` (`ls -la`), `..` (`cd ..`), atau buat sendiri `alias hi="echo halo"`
+- **Eksekusi Script Shell:** `sh build.sh` (atau klik tombol **Run Shell** saat membuka file `.sh`)
 
-### Menjalankan Kode & Integrasi IDE
-- `code <file>` : buka file di editor (otomatis dibuat jika belum ada)
-- `format [file]` : rapikan format kode
-- `run` / `preview` : muat ulang dan tampilkan Live Preview
-- `node <file.js>` / `node -e "<kode>"` : jalankan JavaScript di sandbox dengan `fs` virtual (`readFileSync`, `writeFileSync`, `readdirSync`, `existsSync`)
-- `python <file.py>` / `python -c "<kode>"` : jalankan Python 3 asli via Pyodide WebAssembly (memerlukan internet saat muat pertama)
-- `sql <file.sql>` / `sql -e "<query>"` : jalankan query SQLite via `sql.js` WebAssembly dan tampilkan hasil tabel
-- `json <file.json>` : validasi dan cetak JSON rapi
-- `npm <perintah>` / `npx <perintah>` : jalankan via WebContainer (aktif saat di-deploy di Vercel / Cloudflare Pages)
-- `git status` : cek file yang ditambah, diubah, atau dihapus terhadap repo GitHub
-- `git clone <owner/repo> [branch]` : clone repositori publik ke proyek baru
-- `runtime` : cek status semua runtime di browser
-- `clear`, `history`, `date`, `help` : utilitas terminal
+### Perintah File, Folder & Pengolah Teks (Siap Pipe)
+- `ls`, `ls -l [folder]`, `cd`, `pwd`, `tree`, `mkdir`, `touch`, `cat`, `head [-n N]`, `tail [-n N]`, `wc [-l|-w|-c]`
+- `rm [-rf]`, `mv`, `cp`, `stat <file>`, `du`, `diff <file1> <file2>`, `find [kata]`
+- `echo`, `grep [-i|-n|-v|-c] <pola> [file]`, `sort [-r|-u|-n]`, `uniq [-c]`, `cut -d <sep> -f <kol>`, `tr <a-z> <A-Z>`, `sed "s/lama/baru/g"`, `nl`, `rev`
+
+### Runtime, Interactive REPL & Alat Developer
+- `node` (tanpa argumen): masuk ke **JavaScript REPL** interaktif (variabel tersimpan antar baris; `.exit` atau **Keluar REPL** untuk keluar)
+- `node <file.js>` / `node -e "<kode>"`: menjalankan JS di sandbox dengan **`require('./file-lokal.js')`**, `require('./data.json')`, `fs`, `path`, `Buffer`, dan `process`
+- `ts <file.ts>`: menjalankan TypeScript dasar di sandbox
+- `python` (tanpa argumen): masuk ke **Python 3 REPL** interaktif (Pyodide WebAssembly)
+- `python <file.py>` / `python -c "<kode>"`: menjalankan Python 3 asli dengan sinkronisasi file proyek
+- `pip install <paket>`: memasang paket pure-Python lewat `micropip` Pyodide
+- `sql` (tanpa argumen): masuk ke **SQLite REPL** persisten (mendukung `.tables`, `.schema`, `.exit`)
+- `sql <file.sql>` / `sql -e "<query>"`: menjalankan SQLite via `sql.js` WebAssembly dengan hasil tabel
+- `json <file.json> [key.subkey]`: validasi, cetak rapi, atau ambil nilai kunci tertentu (bisa juga lewat pipe)
+- `curl [-X METHOD] [-H "Header: Val"] [-d "body"] [-i] <url>`: uji endpoint HTTP/REST API langsung dari terminal (selama server tujuan mengizinkan CORS)
+- `sha256 <teks|file>`, `base64 [-d] <teks|file>`, `calc "<rumus>"`
+- `npm <perintah>` / `npx <perintah>`: berjalan via WebContainer saat di-deploy di Vercel / Cloudflare Pages
+- `code <file>`, `format [file]`, `run`, `git status`, `git clone <owner/repo>`, `which <cmd>`, `runtime`, `history`, `clear`, `help [pipe]`
 
 ---
 

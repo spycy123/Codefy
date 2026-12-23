@@ -1,5 +1,5 @@
 // On-demand SQLite WebAssembly runner powered by sql.js
-// Loaded lazily only when user runs a SQL file or `sql` command (zero initial load cost).
+// Supports both one-shot SQL script execution and persistent interactive SQL REPL sessions.
 
 let sqlJsModule = null;
 let sqlJsLoading = null;
@@ -50,7 +50,10 @@ async function ensureSqlJs(onStatus) {
 }
 
 export function formatSqlTable(columns, values) {
-  const rows = [columns.map(String), ...values.map((r) => r.map((v) => (v === null || v === undefined ? 'NULL' : String(v))))];
+  const rows = [
+    columns.map(String),
+    ...values.map((r) => r.map((v) => (v === null || v === undefined ? 'NULL' : String(v))))
+  ];
   const widths = columns.map((_, idx) => Math.max(...rows.map((r) => (r[idx] || '').length), 3));
 
   const border = '+' + widths.map((w) => '-'.repeat(w + 2)).join('+') + '+';
@@ -64,27 +67,52 @@ export function formatSqlTable(columns, values) {
   return lines.join('\n');
 }
 
+function execOnDb(db, sqlText) {
+  const results = db.exec(sqlText);
+  if (!results || results.length === 0) {
+    const modified = db.getRowsModified();
+    return {
+      tables: [],
+      summary: modified > 0
+        ? `Query selesai (${modified} baris terpengaruh).`
+        : 'Query selesai dijalankan.'
+    };
+  }
+  const tables = results.map((res) => ({
+    columns: res.columns,
+    values: res.values,
+    ascii: formatSqlTable(res.columns, res.values)
+  }));
+  return { tables, summary: `${tables.length} tabel hasil ditampilkan.` };
+}
+
 export async function runSqlScript(sqlText, onStatus) {
   const SQL = await ensureSqlJs(onStatus);
   const db = new SQL.Database();
   try {
-    const results = db.exec(sqlText);
-    if (!results || results.length === 0) {
-      const modified = db.getRowsModified();
-      return {
-        tables: [],
-        summary: modified > 0
-          ? `Query SQL selesai dijalankan (${modified} baris terpengaruh).`
-          : 'Query SQL selesai dijalankan tanpa output tabel.'
-      };
-    }
-    const tables = results.map((res) => ({
-      columns: res.columns,
-      values: res.values,
-      ascii: formatSqlTable(res.columns, res.values)
-    }));
-    return { tables, summary: `${tables.length} hasil tabel ditampilkan.` };
+    return execOnDb(db, sqlText);
   } finally {
     db.close();
   }
+}
+
+export async function createSqlReplSession(onStatus) {
+  const SQL = await ensureSqlJs(onStatus);
+  const db = new SQL.Database();
+
+  return {
+    exec(sqlText) {
+      const trimmed = String(sqlText || '').trim();
+      if (trimmed === '.tables') {
+        return execOnDb(db, "SELECT name AS tabel FROM sqlite_master WHERE type='table' ORDER BY name;");
+      }
+      if (trimmed === '.schema') {
+        return execOnDb(db, "SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name;");
+      }
+      return execOnDb(db, trimmed);
+    },
+    close() {
+      db.close();
+    }
+  };
 }
